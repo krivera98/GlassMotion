@@ -125,6 +125,7 @@ enum PassFeeds {
     // MARK: Fable
 
     struct FableBook: Equatable {
+        var id = ""
         var title = ""
         var author = ""
         var pages = 0
@@ -197,27 +198,33 @@ enum PassFeeds {
                 entries = []
                 next = nil
             }
-            for entry in entries {
-                let book = entry["book"] as? [String: Any] ?? entry
-                var found = FableBook()
-                found.title = book["title"] as? String ?? ""
-                if let authors = book["authors"] as? [Any] {
-                    found.author = authors.compactMap { ($0 as? [String: Any])?["name"] as? String ?? $0 as? String }
-                        .joined(separator: ", ")
-                }
-                found.pages = number(book["page_count"]) ?? number(entry["page_count"]) ?? 0
-                found.currentPage = number(entry["current_page"]) ?? number(book["current_page"])
-                if found.currentPage == nil, found.pages > 0,
-                   let progress = double(entry["reading_progress"]) ?? double(book["reading_progress"]) {
-                    // A fraction (0.42) or a percent (42).
-                    let fraction = progress > 1 ? progress / 100 : progress
-                    found.currentPage = Int((fraction * Double(found.pages)).rounded())
-                }
-                found.added = (entry["created_at"] as? String ?? entry["added_at"] as? String).flatMap(isoDate)
-                if !found.title.isEmpty { books.append(found) }
-            }
+            books += fableBooks(entries)
         }
         return books
+    }
+
+    /// Books from a page of a Fable list, whichever shape the entries come in.
+    static func fableBooks(_ entries: [[String: Any]]) -> [FableBook] {
+        entries.compactMap { entry -> FableBook? in
+            let book = entry["book"] as? [String: Any] ?? entry
+            var found = FableBook()
+            found.id = (book["id"] ?? entry["book_id"]).map { "\($0)" } ?? ""
+            found.title = book["title"] as? String ?? ""
+            if let authors = book["authors"] as? [Any] {
+                found.author = authors.compactMap { ($0 as? [String: Any])?["name"] as? String ?? $0 as? String }
+                    .joined(separator: ", ")
+            }
+            found.pages = number(book["page_count"]) ?? number(entry["page_count"]) ?? 0
+            found.currentPage = number(entry["current_page"]) ?? number(book["current_page"])
+            if found.currentPage == nil, found.pages > 0,
+               let progress = double(entry["reading_progress"]) ?? double(book["reading_progress"]) {
+                // A fraction (0.42) or a percent (42).
+                let fraction = progress > 1 ? progress / 100 : progress
+                found.currentPage = Int((fraction * Double(found.pages)).rounded())
+            }
+            found.added = (entry["created_at"] as? String ?? entry["added_at"] as? String).flatMap(isoDate)
+            return found.title.isEmpty ? nil : found
+        }
     }
 
     private static func number(_ value: Any?) -> Int? {
@@ -245,6 +252,7 @@ enum PassFeeds {
     /// Brings the card up to date from the reader's Fable lists: a new book on Currently
     /// Reading starts a new record, and finished books fill the history.
     static func fable(_ card: LibraryCard) async throws -> LibraryCard {
+        if let account = card.fableAccount { return try await FableAccountAPI.update(card, account: account) }
         var updated = card
         if !card.fableReading.isEmpty {
             let reading = try await fableList(card.fableReading)

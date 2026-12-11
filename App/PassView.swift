@@ -60,7 +60,11 @@ struct PassView: View {
                 case .edit(let kind): NavigationStack { editor(kind) }
                 case .style(let kind): NavigationStack { styleEditor(kind) }
                 case .logPage:
-                    PageLogSheet(card: passes.library) { passes.library = $0; save() }
+                    PageLogSheet(card: passes.library) { card in
+                        passes.library = card
+                        save()
+                        Task { await FableAccountAPI.sendProgress(card) }
+                    }
                 }
             }
         }
@@ -189,7 +193,12 @@ struct PassView: View {
             PassStore.savePoster(image)
             save()
         }
-        case .library: LibraryEditor(card: passes.library) { passes.library = $0; save() }
+        case .library: LibraryEditor(card: passes.library) { card in
+            let pageChanged = card.pagesRead != passes.library.pagesRead
+            passes.library = card
+            save()
+            if pageChanged { Task { await FableAccountAPI.sendProgress(card) } }
+        }
         case .flight: FlightEditor(pass: passes.flight) { passes.flight = $0; save() }
         }
     }
@@ -238,11 +247,12 @@ struct PassView: View {
         switch kind {
         case .movie:
             if passes.movie.isEmpty { return "The last film you watched, as a ticket stub" }
+            if let account = passes.movie.jellyfin { return "From Jellyfin · \(account.serverName.isEmpty ? "your server" : account.serverName)" }
             return passes.movie.letterboxdUser.isEmpty ? "Typed in" : "From Letterboxd · updates when you log a film"
         case .library:
             let card = passes.library
             if card.isEmpty { return "What you're reading and when you'll finish" }
-            let from = card.isConnected ? "From \(card.source.title)" : "Typed in"
+            let from = card.isConnected ? "From \(card.source.title)\(card.fableAccount != nil ? " · signed in" : "")" : "Typed in"
             return card.title.isEmpty ? from : "\(from) · \(card.progressText())"
         case .flight:
             if passes.flight.isEmpty { return "From your real boarding pass" }
@@ -263,7 +273,13 @@ struct PassView: View {
         refreshing = true
         defer { refreshing = false }
         var changed = false
-        if !passes.movie.letterboxdUser.isEmpty,
+        if let account = passes.movie.jellyfin {
+            if let found = try? await Jellyfin.lastFilm(account), found.0.title != passes.movie.title {
+                passes.movie = found.0
+                if let image = found.1 { poster = image; PassStore.savePoster(image) }
+                changed = true
+            }
+        } else if !passes.movie.letterboxdUser.isEmpty,
            let found = try? await PassFeeds.letterboxd(passes.movie.letterboxdUser),
            found.0.link != passes.movie.link || found.0.rating != passes.movie.rating {
             passes.movie = found.0
@@ -306,6 +322,20 @@ struct MovieEditor: View {
 
     var body: some View {
         Form {
+            if let account = ticket.jellyfin {
+                Section {
+                    LabeledContent("Server", value: account.serverName.isEmpty ? account.server : account.serverName)
+                    LabeledContent("Account", value: account.userName)
+                    Button("Disconnect Jellyfin", role: .destructive) {
+                        ticket.jellyfin = nil
+                        Keychain.set(nil, for: Jellyfin.tokenKey)
+                    }
+                } header: {
+                    Text("From Jellyfin")
+                } footer: {
+                    Text("The ticket shows the last film you finished, and updates when you open the Pass tab.")
+                }
+            } else {
             Section {
                 PasteLinkField(placeholder: "Letterboxd username or profile link", text: $username)
                 Button {
@@ -322,6 +352,7 @@ struct MovieEditor: View {
                 Text("From Letterboxd")
             } footer: {
                 Text("Uses your profile's public diary feed. The ticket updates when you open this tab after logging a new film.")
+            }
             }
 
             Section("Film") {
@@ -392,8 +423,18 @@ struct LibraryEditor: View {
                 .listRowSeparator(.hidden)
                 switch card.source {
                 case .fable:
-                    PasteLinkField(placeholder: "Currently Reading list link", text: $card.fableReading)
-                    PasteLinkField(placeholder: "Finished list link (optional)", text: $card.fableFinished)
+                    if let account = card.fableAccount {
+                        LabeledContent("Signed in", value: account.email)
+                        Button("Sign Out of Fable", role: .destructive) {
+                            card.fableAccount = nil
+                            FableAccountAPI.signOut()
+                        }
+                    } else {
+                        PasteLinkField(placeholder: "Currently Reading list link", text: $card.fableReading)
+                        PasteLinkField(placeholder: "Finished list link (optional)", text: $card.fableFinished)
+                        Text("Or sign in instead: tap ··· under the card > Change Where It Comes From.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 case .goodreads:
                     PasteLinkField(placeholder: "Goodreads profile link", text: $card.goodreadsUser)
                 case .none:
@@ -413,7 +454,9 @@ struct LibraryEditor: View {
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             } footer: {
                 switch card.source {
-                case .fable: Text("Paste the share link of each Fable list (set to Everyone). Fable has no official way for apps to read lists, so this could stop working if Fable changes it. Log your page with Log Page under the card.")
+                case .fable: Text(card.fableAccount != nil
+                    ? "Your lists come from your Fable account, and pages you log here are sent to Fable. Fable has no official way for other apps to connect, so this could stop working if Fable changes it."
+                    : "Paste the share link of each Fable list (set to Everyone). Fable has no official way for other apps to connect, so this could stop working if Fable changes it.")
                 case .goodreads: Text("Paste your public Goodreads profile link. Your page comes from the progress updates you post in Goodreads.")
                 case .none: Text("Type the book in below and log your page as you read.")
                 }

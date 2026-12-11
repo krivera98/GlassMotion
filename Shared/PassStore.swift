@@ -16,6 +16,8 @@ struct MovieTicket: Codable, Equatable {
     var ticketNumber = ""
     /// Letterboxd username, when it comes from there.
     var letterboxdUser = ""
+    /// The Jellyfin server and user, when it comes from there (optional so older saves load).
+    var jellyfin: JellyfinAccount?
 
     var stars: String {
         guard let rating else { return "" }
@@ -24,7 +26,19 @@ struct MovieTicket: Codable, Equatable {
     }
 }
 
-/// The book being read, and the ones before it, for the library card.
+struct JellyfinAccount: Codable, Equatable {
+    var server = ""
+    var serverName = ""
+    var userID = ""
+    var userName = ""
+}
+
+/// A signed-in Fable account (the tokens are in the Keychain).
+struct FableAccount: Codable, Equatable {
+    var email = ""
+    var userID = ""
+}
+
 /// A reading record: the book being read now, how far along it is and when it should be
 /// finished, and the books finished before it.
 struct LibraryCard: Codable, Equatable {
@@ -58,6 +72,10 @@ struct LibraryCard: Codable, Equatable {
     /// Share links of the reader's public Fable lists.
     var fableReading = ""
     var fableFinished = ""
+    /// Signed in to Fable instead of sharing list links.
+    var fableAccount: FableAccount?
+    /// Fable's id for the book being read, to send progress back.
+    var fableBookID = ""
 
     init() {}
 
@@ -124,7 +142,7 @@ struct LibraryCard: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case title, author, borrower, dueDate, history, goodreadsUser, source, pagesRead, totalPages, started, progressLog,
-             fableReading, fableFinished
+             fableReading, fableFinished, fableAccount, fableBookID
     }
 
     // Cards saved by older versions lack the newer fields.
@@ -142,6 +160,8 @@ struct LibraryCard: Codable, Equatable {
         progressLog = try c.decodeIfPresent([ProgressPoint].self, forKey: .progressLog) ?? []
         fableReading = try c.decodeIfPresent(String.self, forKey: .fableReading) ?? ""
         fableFinished = try c.decodeIfPresent(String.self, forKey: .fableFinished) ?? ""
+        fableAccount = try c.decodeIfPresent(FableAccount.self, forKey: .fableAccount)
+        fableBookID = try c.decodeIfPresent(String.self, forKey: .fableBookID) ?? ""
         source = try c.decodeIfPresent(ReadingSource.self, forKey: .source)
             ?? (!fableReading.isEmpty || !fableFinished.isEmpty ? .fable : !goodreadsUser.isEmpty ? .goodreads : .none)
     }
@@ -162,7 +182,7 @@ enum ReadingSource: String, Codable, CaseIterable, Identifiable {
 extension LibraryCard {
     var isConnected: Bool {
         switch source {
-        case .fable: !fableReading.isEmpty || !fableFinished.isEmpty
+        case .fable: fableAccount != nil || !fableReading.isEmpty || !fableFinished.isEmpty
         case .goodreads: !goodreadsUser.isEmpty
         case .none: false
         }

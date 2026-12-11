@@ -174,7 +174,7 @@ struct LibrarySetup: View {
         NavigationStack(path: $path) {
             SetupPage(title: "Your Reading Record",
                       subtitle: "The card shows the book you're reading, when you'll finish it at your pace, and crosses off the books you've finished. Where do you keep track of your books?") {
-                SetupChoice(title: "Fable", detail: "Uses your Currently Reading and Finished lists.",
+                SetupChoice(title: "Fable", detail: "Sign in, or share your lists. Uses Currently Reading and Finished.",
                             systemImage: "books.vertical.fill", tint: .orange) { path.append(.fable) }
                 SetupChoice(title: "Goodreads", detail: "Uses your Currently Reading and Read shelves, and your page updates.",
                             systemImage: "book.fill", tint: .brown) { path.append(.goodreads) }
@@ -204,24 +204,50 @@ private struct LibraryConnect: View {
     @State private var reading = ""
     @State private var finished = ""
     @State private var showFinished = false
+    @State private var signIn = true
+    @State private var email = ""
+    @State private var password = ""
     @State private var loading = false
     @State private var error: String?
     @State private var found: LibraryCard?
 
     var body: some View {
         SetupPage(title: "Connect \(source.title)", subtitle: subtitle) {
-            SetupSteps(steps: steps)
-            VStack(alignment: .leading, spacing: 10) {
-                if source == .fable {
-                    Text("Currently Reading list link").font(.footnote.bold()).foregroundStyle(.secondary)
-                    PasteLinkField(placeholder: "https://fable.co/…", text: $reading)
-                    DisclosureGroup("Add your Finished list too", isExpanded: $showFinished) {
-                        PasteLinkField(placeholder: "https://fable.co/…", text: $finished).padding(.top, 6)
+            if source == .fable {
+                Picker("How", selection: $signIn) {
+                    Text("Sign In").tag(true)
+                    Text("Share a List Link").tag(false)
+                }
+                .pickerStyle(.segmented)
+            }
+            if source == .fable && signIn {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("Fable email", text: $email)
+                        .textContentType(.username)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Fable password", text: $password)
+                        .textContentType(.password)
+                        .textFieldStyle(.roundedBorder)
+                    Text("Your lists are found for you, nothing needs to be public, and pages you log here are sent to Fable too. The password goes only to Fable's sign-in and isn't saved.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                SetupSteps(steps: steps)
+                VStack(alignment: .leading, spacing: 10) {
+                    if source == .fable {
+                        Text("Currently Reading list link").font(.footnote.bold()).foregroundStyle(.secondary)
+                        PasteLinkField(placeholder: "https://fable.co/…", text: $reading)
+                        DisclosureGroup("Add your Finished list too", isExpanded: $showFinished) {
+                            PasteLinkField(placeholder: "https://fable.co/…", text: $finished).padding(.top, 6)
+                        }
+                        .font(.subheadline)
+                    } else {
+                        Text("Profile link").font(.footnote.bold()).foregroundStyle(.secondary)
+                        PasteLinkField(placeholder: "https://www.goodreads.com/user/show/…", text: $reading)
                     }
-                    .font(.subheadline)
-                } else {
-                    Text("Profile link").font(.footnote.bold()).foregroundStyle(.secondary)
-                    PasteLinkField(placeholder: "https://www.goodreads.com/user/show/…", text: $reading)
                 }
             }
             if let error { SetupError(message: error) }
@@ -236,7 +262,8 @@ private struct LibraryConnect: View {
                 }
                 SetupButton(title: "Done") { onDone(found) }
             } else {
-                SetupButton(title: "Connect", busy: loading, disabled: reading.isEmpty && finished.isEmpty) {
+                SetupButton(title: source == .fable && signIn ? "Sign In" : "Connect", busy: loading,
+                            disabled: source == .fable && signIn ? email.isEmpty || password.isEmpty : reading.isEmpty && finished.isEmpty) {
                     Task { await connect() }
                 }
             }
@@ -246,8 +273,11 @@ private struct LibraryConnect: View {
             reading = source == .fable ? card.fableReading : card.goodreadsUser
             finished = card.fableFinished
             showFinished = !finished.isEmpty
+            email = card.fableAccount?.email ?? ""
+            signIn = card.fableAccount != nil || card.fableReading.isEmpty
         }
         .onChange(of: reading) { _, _ in found = nil; error = nil }
+        .onChange(of: email) { _, _ in found = nil; error = nil }
     }
 
     private var subtitle: String {
@@ -272,7 +302,7 @@ private struct LibraryConnect: View {
 
     private var note: String {
         source == .fable
-            ? "Fable has no official way for apps to read lists, so this uses the one its website uses and could stop working if Fable changes it. Fable doesn't share your page publicly, so tap Log Page on the card as you read."
+            ? "Fable has no official way for other apps to connect, so this works the way Fable's own app does and could stop working if Fable changes it. Fable doesn't hand out your page, so tap Log Page on the card as you read."
             : "Your page comes from the progress updates you post in Goodreads. GlassMotion checks for new ones when you open the Pass tab."
     }
 
@@ -291,7 +321,20 @@ private struct LibraryConnect: View {
         defer { loading = false }
         var updated = card
         updated.source = source
-        if source == .fable {
+        if source == .fable && signIn {
+            do {
+                updated.fableAccount = try await FableAccountAPI.signIn(email: email.trimmingCharacters(in: .whitespaces),
+                                                                        password: password)
+                password = ""
+                updated.fableReading = ""
+                updated.fableFinished = ""
+            } catch {
+                self.error = error.localizedDescription
+                return
+            }
+        } else if source == .fable {
+            updated.fableAccount = nil
+            FableAccountAPI.signOut()
             updated.fableReading = reading.trimmingCharacters(in: .whitespacesAndNewlines)
             updated.fableFinished = finished.trimmingCharacters(in: .whitespacesAndNewlines)
         } else {
@@ -396,52 +439,199 @@ struct MovieSetup: View {
     let onSave: (MovieTicket, UIImage?) -> Void
     let onManual: () -> Void
 
+    private enum Service: Hashable { case letterboxd, jellyfin }
+
     @Environment(\.dismiss) private var dismiss
-    @State private var showConnect = false
+    @State private var path: [Service] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            SetupPage(title: "Your Movie Ticket", subtitle: "A ticket stub for the last film you watched. Where do you watch or log your films?") {
+                SetupChoice(title: "Letterboxd", detail: "Your latest diary entry, with its poster and your rating.",
+                            systemImage: "film.stack.fill", tint: .green) { path.append(.letterboxd) }
+                SetupChoice(title: "Jellyfin", detail: "The last film you finished on your Jellyfin server.",
+                            systemImage: "play.tv.fill", tint: .purple) { path.append(.jellyfin) }
+                SetupChoice(title: "I'll Type It In", detail: "Add the film, date and rating yourself.",
+                            systemImage: "pencil", tint: .gray) {
+                    dismiss()
+                    onManual()
+                }
+            }
+            .modifier(CancelToolbar())
+            .navigationDestination(for: Service.self) { service in
+                switch service {
+                case .letterboxd: LetterboxdConnect(onDone: done)
+                case .jellyfin: JellyfinConnect(onDone: done)
+                }
+            }
+        }
+    }
+
+    private func done(_ ticket: MovieTicket, _ poster: UIImage?) {
+        onSave(ticket, poster)
+        dismiss()
+    }
+}
+
+private struct LetterboxdConnect: View {
+    let onDone: (MovieTicket, UIImage?) -> Void
+
     @State private var username = ""
     @State private var loading = false
     @State private var error: String?
     @State private var found: (MovieTicket, UIImage?)?
 
     var body: some View {
-        NavigationStack {
-            SetupPage(title: "Your Movie Ticket", subtitle: "A ticket stub for the last film you watched.") {
-                if !showConnect {
-                    SetupChoice(title: "Letterboxd", detail: "Your latest diary entry, with its poster and your rating. It updates when you log a new film.",
-                                systemImage: "film.stack.fill", tint: .green) { withAnimation { showConnect = true } }
-                    SetupChoice(title: "I'll Type It In", detail: "Add the film, date and rating yourself.",
-                                systemImage: "pencil", tint: .gray) {
-                        dismiss()
-                        onManual()
-                    }
-                } else {
-                    SetupSteps(steps: ["Type your **Letterboxd username**, or paste your profile link.",
-                                       "Tap **Connect**."])
-                    PasteLinkField(placeholder: "Username or letterboxd.com/…", text: $username)
-                    if let error { SetupError(message: error) }
-                    if let found {
-                        SetupResult(title: found.0.title, detail: "Watched \(found.0.watched.formatted(date: .abbreviated, time: .omitted))\(found.0.rating == nil ? "" : " · " + found.0.stars)")
-                        SetupButton(title: "Done") {
-                            onSave(found.0, found.1)
-                            dismiss()
-                        }
-                    } else {
-                        SetupButton(title: "Connect", busy: loading, disabled: username.isEmpty) { Task { await connect() } }
+        SetupPage(title: "Connect Letterboxd", subtitle: "The ticket updates whenever you log a new film.") {
+            SetupSteps(steps: ["Type your **Letterboxd username**, or paste your profile link.", "Tap **Connect**."])
+            PasteLinkField(placeholder: "Username or letterboxd.com/…", text: $username)
+            if let error { SetupError(message: error) }
+            if let found {
+                SetupResult(title: found.0.title,
+                            detail: "Watched \(found.0.watched.formatted(date: .abbreviated, time: .omitted))\(found.0.rating == nil ? "" : " · " + found.0.stars)")
+                SetupButton(title: "Done") { onDone(found.0, found.1) }
+            } else {
+                SetupButton(title: "Connect", busy: loading, disabled: username.isEmpty) {
+                    Task {
+                        loading = true
+                        error = nil
+                        defer { loading = false }
+                        do { found = try await PassFeeds.letterboxd(username) } catch { self.error = error.localizedDescription }
                     }
                 }
             }
-            .modifier(CancelToolbar())
-            .onChange(of: username) { _, _ in found = nil; error = nil }
+        }
+        .onChange(of: username) { _, _ in found = nil; error = nil }
+    }
+}
+
+/// Server address, then Quick Connect (a code approved from any Jellyfin app) or a
+/// username and password.
+private struct JellyfinConnect: View {
+    let onDone: (MovieTicket, UIImage?) -> Void
+
+    @AppStorage("jellyfin.lastServer") private var address = ""
+    @State private var server: URL?
+    @State private var serverName = ""
+    @State private var usePassword = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var quickCode: String?
+    @State private var waiting: Task<Void, Never>?
+    @State private var loading = false
+    @State private var error: String?
+    @State private var found: (MovieTicket, UIImage?)?
+
+    var body: some View {
+        SetupPage(title: "Connect Jellyfin", subtitle: "Works with Jellyfin's built-in sign-in, so there's nothing to install on your server.") {
+            if let found {
+                SetupResult(title: found.0.title,
+                            detail: "Watched \(found.0.watched.formatted(date: .abbreviated, time: .omitted)) on \(serverName)")
+                Text("Your rating isn't stored in Jellyfin, so add it in Edit Details if you'd like stars on the ticket.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                SetupButton(title: "Done") { onDone(found.0, found.1) }
+            } else if let server {
+                SetupResult(title: serverName, detail: server.absoluteString)
+                if let quickCode {
+                    VStack(spacing: 10) {
+                        Text(quickCode)
+                            .font(.system(size: 44, weight: .bold, design: .monospaced))
+                            .kerning(6)
+                        SetupSteps(steps: ["Open Jellyfin on another device where you're signed in (TV, computer or the Jellyfin app).",
+                                           "Go to your **profile** (or Settings) > **Quick Connect**.",
+                                           "Type this code and tap **Authorize**. This screen continues by itself."])
+                        HStack { ProgressView(); Text("Waiting for approval…").foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                } else if usePassword {
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                        .textFieldStyle(.roundedBorder)
+                    SetupButton(title: "Sign In", busy: loading, disabled: username.isEmpty) {
+                        run { try await Jellyfin.signIn(server, username: username, password: password) }
+                    }
+                    Button("Use Quick Connect Instead") { usePassword = false }.frame(maxWidth: .infinity)
+                } else {
+                    SetupChoice(title: "Quick Connect", detail: "Get a code and approve it in Jellyfin on your TV or computer. No password to type.",
+                                systemImage: "qrcode", tint: .purple) { startQuickConnect(server) }
+                    SetupChoice(title: "Username and Password", detail: "Sign in with your Jellyfin account.",
+                                systemImage: "person.badge.key.fill", tint: .blue) { usePassword = true }
+                    if loading { ProgressView().frame(maxWidth: .infinity) }
+                }
+                if let error { SetupError(message: error) }
+            } else {
+                SetupSteps(steps: ["Type your **Jellyfin server's address**, the same one you use in the browser or the Jellyfin app.",
+                                   "On your home network that's often like **192.168.1.20:8096**."])
+                PasteLinkField(placeholder: "Server address", text: $address)
+                if let error { SetupError(message: error) }
+                SetupButton(title: "Continue", busy: loading, disabled: address.isEmpty) {
+                    Task {
+                        loading = true
+                        error = nil
+                        defer { loading = false }
+                        guard let url = Jellyfin.normalize(address) else { error = Jellyfin.Failure.badAddress.localizedDescription; return }
+                        do {
+                            serverName = try await Jellyfin.serverName(url)
+                            withAnimation { server = url }
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
+                }
+            }
+        }
+        .onDisappear { waiting?.cancel() }
+    }
+
+    private func startQuickConnect(_ server: URL) {
+        error = nil
+        loading = true
+        waiting?.cancel()
+        waiting = Task {
+            do {
+                let quick = try await Jellyfin.startQuickConnect(server)
+                loading = false
+                withAnimation { quickCode = quick.code }
+                let account = try await Jellyfin.finishQuickConnect(server, quick)
+                await finish(account)
+            } catch is CancellationError {
+            } catch {
+                loading = false
+                quickCode = nil
+                self.error = error.localizedDescription
+            }
         }
     }
 
-    private func connect() async {
-        loading = true
-        error = nil
-        defer { loading = false }
+    private func run(_ signIn: @escaping () async throws -> JellyfinAccount) {
+        Task {
+            loading = true
+            error = nil
+            defer { loading = false }
+            do {
+                await finish(try await signIn())
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func finish(_ account: JellyfinAccount) async {
+        var account = account
+        account.serverName = serverName
+        password = ""
         do {
-            found = try await PassFeeds.letterboxd(username)
+            let result = try await Jellyfin.lastFilm(account)
+            withAnimation { found = result; quickCode = nil }
         } catch {
+            quickCode = nil
             self.error = error.localizedDescription
         }
     }

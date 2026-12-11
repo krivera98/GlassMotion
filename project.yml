@@ -46,6 +46,10 @@ targets:
         NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
         NSCameraUsageDescription: GlassMotion reads the barcode on your boarding pass to fill in your flight. Nothing leaves your phone.
         LSSupportsOpeningDocumentsInPlace: false
+        NSLocalNetworkUsageDescription: GlassMotion connects to your Jellyfin server on your home network to find the last film you watched.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: Boarding Pass
             CFBundleTypeRole: Viewer

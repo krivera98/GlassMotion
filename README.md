@@ -91,15 +91,18 @@ a compact pass with the route and countdown; large is a tall ticket with a big p
 book card with ten lines, or a full boarding pass with the stub along the bottom. The Pass
 tab previews whichever size you pick.
 
-- **Movie Ticket**: your last film logged on Letterboxd (from your profile's public RSS
-  feed), with its poster, rating, a ticket number and a QR code to the review. Or type a
-  film in.
+- **Movie Ticket**: your last film, from Letterboxd (your profile's public RSS feed) or
+  from your own Jellyfin server (Jellyfin's built-in API, no plugin; sign in with Quick
+  Connect or a username and password), with its poster, a ticket number and a QR code. Or
+  type a film in.
 - **Library Card**: a reading record. The top line is the book you're reading now, its due
   date is when you'll finish at your own pace (worked out from the pages you log), and the
   books you've finished are stamped below and crossed off. Books come from Fable or
-  Goodreads, your choice. Fable: your public Currently Reading and Finished lists (shared
-  with Everyone); Fable has no official API, so this uses the same unofficial endpoint its
-  website uses and may break if Fable changes it, and you log your page with Log Page.
+  Goodreads, your choice. Fable: sign in with your Fable email and password (your lists are
+  found for you and pages you log are sent back to Fable), or share your Currently Reading
+  and Finished lists. Fable has no official API, so this works the way Fable's own app
+  does (as documented by the open-source ShelfSync project) and may break if Fable changes
+  it. Fable doesn't give out your page, so you log it with Log Page.
   Goodreads: your public Currently Reading and Read shelves, with your page taken from
   the progress updates you post.
 - **Boarding Pass**: filled from your actual boarding pass. Import a screenshot from the
@@ -181,6 +184,9 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `App/BoardingPassImport.swift` | Boarding pass import: barcode, Wallet pass, screenshot, PDF, camera |
 | `App/PassView.swift` | Pass tab and its editors |
 | `App/PassSetup.swift` | Step-by-step setup for each pass, and Log Page |
+| `App/JellyfinFeed.swift` | Jellyfin sign-in (Quick Connect or password) and last film |
+| `App/FableAccount.swift` | Fable sign-in, lists and page updates |
+| `App/Keychain.swift` | Sign-in tokens |
 | `Widget/PassWidget.swift` | Pass widget |
 
 ## Credits
