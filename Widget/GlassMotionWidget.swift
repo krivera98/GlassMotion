@@ -31,6 +31,8 @@ struct MediaEntry: TimelineEntry {
     let animate: Bool
     let fill: Bool
     var look: WidgetLook = .color
+    var frame: PhotoFrameStyle = .plain
+    var backdrop: FrameBackdrop = .dark
     /// Shown when there is nothing to display, to tell a missing App Group from an empty library.
     var diagnostics: String = ""
 }
@@ -62,6 +64,8 @@ struct MediaProvider: AppIntentTimelineProvider {
             animate: configuration.animate,
             fill: configuration.sizing == .fill,
             look: configuration.look,
+            frame: configuration.frame.style,
+            backdrop: configuration.backdrop.backdrop,
             diagnostics: diagnostics()
         )
     }
@@ -79,8 +83,15 @@ struct MediaWidgetView: View {
     var body: some View {
         content
             // In tinted and clear (Liquid Glass) modes iOS removes this background and
-            // shows glass instead; the picture itself stays, in full color.
-            .containerBackground(for: .widget) { Color.black }
+            // shows glass instead; the picture itself stays, in full color. With a frame,
+            // that leaves the frame floating on the glass.
+            .containerBackground(for: .widget) {
+                if entry.frame == .plain || entry.frames.isEmpty {
+                    Color.black
+                } else {
+                    entry.backdrop.view
+                }
+            }
     }
 
     @ViewBuilder
@@ -101,11 +112,35 @@ struct MediaWidgetView: View {
                 }
             }
             .padding()
-        } else if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,
-                  ClockHandRotation.isAvailable {
-            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: entry.fill, look: entry.look)
+        } else if entry.frame == .plain {
+            picture(cell: 0, of: 1, fill: entry.fill)
         } else {
-            FrameView(image: entry.frames[0], fill: entry.fill, look: entry.look)
+            GeometryReader { geometry in
+                let cells = entry.frame.cellCount(for: geometry.size)
+                PhotoFrameView(style: entry.frame, photoAspect: photoAspect,
+                               rendering: entry.look.imageRendering, stills: entry.frames) { cell in
+                    // Inside a frame the picture always fills its opening.
+                    picture(cell: cell, of: cells, fill: true)
+                }
+            }
+        }
+    }
+
+    private var photoAspect: CGFloat {
+        guard let item = entry.item, item.pixelHeight > 0 else { return 1 }
+        return CGFloat(item.pixelWidth) / CGFloat(item.pixelHeight)
+    }
+
+    /// The picture, playing if it can. Copy `cell` of `count` starts at a different point
+    /// in the loop (or, when still, shows a different frame).
+    @ViewBuilder
+    private func picture(cell: Int, of count: Int, fill: Bool) -> some View {
+        let offset = entry.frames.count * cell / max(1, count)
+        if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,
+           ClockHandRotation.isAvailable {
+            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: fill, look: entry.look, phase: offset)
+        } else {
+            FrameView(image: entry.frames[min(offset, entry.frames.count - 1)], fill: fill, look: entry.look)
         }
     }
 }

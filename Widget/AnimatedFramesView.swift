@@ -18,6 +18,8 @@ struct AnimatedFramesView: View {
     let period: TimeInterval
     let fill: Bool
     var look: WidgetLook = .color
+    /// Starts the loop this many frames in, so copies of the same clip side by side differ.
+    var phase: Int = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -26,7 +28,7 @@ struct AnimatedFramesView: View {
                     FrameView(image: frames[index], fill: fill, look: look)
                         .mask(
                             FrameSliceMask(
-                                index: index,
+                                index: (index + frames.count - phase % frames.count) % frames.count,
                                 count: frames.count,
                                 period: period,
                                 size: geometry.size

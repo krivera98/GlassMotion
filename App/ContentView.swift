@@ -70,6 +70,15 @@ struct ContentView: View {
                         }
                     }
 
+                    NavigationLink {
+                        FrameGallery(items: items)
+                    } label: {
+                        Label("Widget Frames", systemImage: "photo.artframe")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                    }
+
                     howToAddWidget
                     widgetConnection
                 }

@@ -115,6 +115,38 @@ struct SkyWidgetIntent: WidgetConfigurationIntent {
     }
 }
 
+/// The frame around the picture (see PhotoFrames.swift).
+enum MediaFrameChoice: String, AppEnum {
+    case plain, tapedPolaroid, pinnedPolaroid, photoStack, filmStrip, camera
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Frame"
+    static let caseDisplayRepresentations: [MediaFrameChoice: DisplayRepresentation] = [
+        .plain: "None",
+        .tapedPolaroid: "Taped Polaroid",
+        .pinnedPolaroid: "Pinned Polaroid",
+        .photoStack: "Photo Stack",
+        .filmStrip: "Film Strip",
+        .camera: "Camera",
+    ]
+
+    var style: PhotoFrameStyle { PhotoFrameStyle(rawValue: rawValue) ?? .plain }
+}
+
+/// What's behind a framed picture. On a Clear or Tinted Home Screen iOS takes it away, so
+/// the frame sits right on the glass.
+enum FrameBackdropChoice: String, AppEnum {
+    case dark, light, cork
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Background"
+    static let caseDisplayRepresentations: [FrameBackdropChoice: DisplayRepresentation] = [
+        .dark: "Dark",
+        .light: "Light",
+        .cork: "Cork Board",
+    ]
+
+    var backdrop: FrameBackdrop { FrameBackdrop(rawValue: rawValue) ?? .dark }
+}
+
 struct SelectMediaIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose Media"
     static let description = IntentDescription("Pick the GIF, video or photo this widget shows.")
@@ -130,4 +162,10 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
 
     @Parameter(title: "Style", default: .color)
     var look: WidgetLook
+
+    @Parameter(title: "Frame", default: .plain)
+    var frame: MediaFrameChoice
+
+    @Parameter(title: "Background", default: .dark)
+    var backdrop: FrameBackdropChoice
 }
