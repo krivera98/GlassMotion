@@ -127,9 +127,10 @@ struct SkyScene {
     }
 }
 
-/// Draws a SkyScene: the sky overhead with the zenith in the middle, north up and east to
-/// the left (as when lying on your back with your head to the north), the horizon a faint
-/// circle. Below-horizon parts continue past it, dimmed, so paths run off the edges.
+/// Draws a SkyScene as a dome: the sky's half-sphere seen from a little above, with the
+/// horizon as a flattened circle at the base. It faces south (north in the southern
+/// hemisphere), so the Sun, Moon and planets rise on the left, arc over the dome and set on
+/// the right. The half of the sky behind you is drawn dimmer.
 enum SkyPainter {
     static let gold = Color(red: 1.0, green: 0.86, blue: 0.62)
     static let sunColor = Color(red: 1.0, green: 0.74, blue: 0.36)
@@ -149,61 +150,92 @@ enum SkyPainter {
     }
 
     struct Projection {
-        var center: CGPoint
-        var radius: CGFloat  // the horizon
+        var origin: CGPoint  // where the horizon circle's center lands on screen
+        var radius: CGFloat
+        var facingSouth: Bool
+        /// How far above the horizon we look from, in radians: low for wide maps, higher for
+        /// square ones so the dome fills them.
+        var tilt: Double
 
-        /// Stereographic projection; nil far below the horizon.
-        func point(_ h: Horizontal) -> CGPoint? {
-            let zenithDistance = Astronomy.rad(90 - h.altitude)
-            guard zenithDistance < Astronomy.rad(140) else { return nil }
-            let rho = radius * CGFloat(tan(zenithDistance / 2))
-            let az = Astronomy.rad(h.azimuth)
-            return CGPoint(x: center.x - rho * CGFloat(sin(az)), y: center.y - rho * CGFloat(cos(az)))
+        static func fittingTilt(for size: CGSize) -> Double {
+            let fit = Double(2 * size.height / max(size.width, 1) - 1)
+            return Astronomy.rad(min(32, max(12, asin(min(1, max(-1, fit))) * 180 / .pi)))
         }
 
-        /// Screen angle from `point` toward a sky direction, even one far below the horizon.
+        /// Screen point, and whether it's on the half of the sky behind the viewer.
+        func project(_ h: Horizontal) -> (point: CGPoint, behind: Bool) {
+            let alt = Astronomy.rad(h.altitude), az = Astronomy.rad(h.azimuth)
+            var east = sin(az) * cos(alt), north = cos(az) * cos(alt)
+            let up = sin(alt)
+            if !facingSouth { east = -east; north = -north }
+            let x = -east
+            let y = -north * sin(tilt) + up * cos(tilt)
+            return (CGPoint(x: origin.x + radius * CGFloat(x), y: origin.y - radius * CGFloat(y)), north > 0)
+        }
+
+        /// Nil below the horizon: the dome shows only the sky.
+        func point(_ h: Horizontal) -> CGPoint? {
+            h.altitude < -0.5 ? nil : project(h).point
+        }
+
+        /// Screen angle from `point` toward a sky direction, even one below the horizon.
         func angle(from point: CGPoint, toward h: Horizontal) -> CGFloat {
-            let zenithDistance = min(Astronomy.rad(90 - h.altitude), Astronomy.rad(178))
-            let rho = radius * CGFloat(tan(zenithDistance / 2))
-            let az = Astronomy.rad(h.azimuth)
-            let target = CGPoint(x: center.x - rho * CGFloat(sin(az)), y: center.y - rho * CGFloat(cos(az)))
+            let target = project(h).point
             return atan2(target.y - point.y, target.x - point.x)
+        }
+
+        /// A circle of equal altitude (the horizon at 0) as a screen ellipse.
+        func ring(altitude: Double) -> Path {
+            let a = Astronomy.rad(altitude)
+            let rx = radius * CGFloat(cos(a)), ry = rx * CGFloat(sin(tilt))
+            let cy = origin.y - radius * CGFloat(sin(a) * cos(tilt))
+            return Path(ellipseIn: CGRect(x: origin.x - rx, y: cy - ry, width: rx * 2, height: ry * 2))
+        }
+
+        /// The dome's outline: the upper half of the sphere's silhouette.
+        var outline: Path {
+            var path = Path()
+            path.addArc(center: origin, radius: radius, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            return path
         }
     }
 
-    /// With `transparent`, no black sky or background specks: just the stars, paths and
-    /// bodies, for the Glass style. `zoom` enlarges the map; `focusOnBodies` moves the
-    /// Sun, Moon and planets that are up to the middle (used for wide maps).
+    /// With `transparent`, no black sky or background specks: just the dome, stars, paths
+    /// and bodies, for the Glass style.
     static func draw(_ scene: SkyScene, in context: inout GraphicsContext, size: CGSize,
-                     showLabels: Bool, transparent: Bool = false,
-                     zoom: CGFloat = 1, focusOnBodies: Bool = false) {
+                     showLabels: Bool, transparent: Bool = false) {
         // 1 at a 360-point map; wide maps go by their width too, so labels stay readable.
         let unit = max(min(size.width, size.height) / 360, max(size.width, size.height) / 600)
-        let viewCenter = CGPoint(x: size.width / 2, y: size.height / 2)
-        var projection = Projection(center: viewCenter, radius: max(size.width, size.height) * 0.46 * zoom)
-        if focusOnBodies {
-            let points = scene.markers
-                .filter { ([.sun, .moon, .planet] as [SkyScene.Kind]).contains($0.kind) && $0.position.altitude > 0 }
-                .compactMap { projection.point($0.position) }
-            if let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
-               let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() {
-                let limit = projection.radius * 0.8
-                let dx = max(-limit, min(limit, viewCenter.x - (minX + maxX) / 2))
-                let dy = max(-limit, min(limit, viewCenter.y - (minY + maxY) / 2))
-                projection.center = CGPoint(x: viewCenter.x + dx, y: viewCenter.y + dy)
-            }
-        }
+        let margin = 6 * unit
+        let tilt = Projection.fittingTilt(for: size)
+        let squash = 1 + CGFloat(sin(tilt))
+        let radius = min(size.width / 2 - margin, (size.height - 2 * margin - 10 * unit) / squash)
+        let domeHeight = radius * squash
+        let top = (size.height - domeHeight) / 2 + 4 * unit
+        let projection = Projection(origin: CGPoint(x: size.width / 2, y: top + radius),
+                                    radius: radius, facingSouth: scene.observer.latitude >= 0,
+                                    tilt: tilt)
 
         if !transparent {
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
             drawDust(in: &context, size: size, unit: unit)
         }
 
-        // Horizon
-        let horizon = Path(ellipseIn: CGRect(
-            x: projection.center.x - projection.radius, y: projection.center.y - projection.radius,
-            width: projection.radius * 2, height: projection.radius * 2))
-        context.stroke(horizon, with: .color(.white.opacity(0.10)), lineWidth: 0.6 * unit)
+        // The dome: a soft glow inside, the outline, the horizon and two height rings.
+        var domeShape = Path()
+        domeShape.addArc(center: projection.origin, radius: projection.radius,
+                         startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+        domeShape.addPath(projection.ring(altitude: 0))
+        context.fill(domeShape, with: .radialGradient(
+            Gradient(colors: [Color.white.opacity(transparent ? 0.10 : 0.06), .clear]),
+            center: CGPoint(x: projection.origin.x, y: projection.origin.y - projection.radius * 0.35),
+            startRadius: 0, endRadius: projection.radius * 1.1))
+        context.stroke(projection.outline, with: .color(.white.opacity(0.22)), lineWidth: 0.7 * unit)
+        context.stroke(projection.ring(altitude: 0), with: .color(.white.opacity(0.22)), lineWidth: 0.7 * unit)
+        for altitude in [30.0, 60.0] {
+            context.stroke(projection.ring(altitude: altitude), with: .color(.white.opacity(0.08)),
+                           style: StrokeStyle(lineWidth: 0.5 * unit, dash: [1.5 * unit, 2.5 * unit]))
+        }
 
         // Paths: star trails first (faintest), satellites last (on top).
         let order: [SkyScene.Kind] = [.starTrail, .telescope, .planet, .moon, .sun, .satellite]
@@ -217,18 +249,21 @@ enum SkyPainter {
         for star in scene.stars {
             guard let p = projection.point(star.position) else { continue }
             let r = max(0.35, (5.0 - star.magnitude) * 0.42) * unit
-            let below = star.position.altitude < 0
-            let opacity = (below ? 0.25 : 1.0) * min(1, 0.35 + (4.5 - star.magnitude) * 0.2)
+            let behind = projection.project(star.position).behind
+            let opacity = (behind ? 0.45 : 1.0) * min(1, 0.35 + (4.5 - star.magnitude) * 0.2)
             context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
                          with: .color(starColor(star.colorIndex).opacity(opacity)))
         }
 
-        // Bodies. Above-horizon ones first, so their labels win when space runs out.
+        // Bodies. Ones in front first, so their labels win when space runs out.
         var labelRects: [CGRect] = []
-        let markers = scene.markers.sorted { ($0.position.altitude >= 0 ? 0 : 1) < ($1.position.altitude >= 0 ? 0 : 1) }
+        let markers = scene.markers.sorted {
+            (projection.project($0.position).behind ? 1 : 0) < (projection.project($1.position).behind ? 1 : 0)
+        }
         for marker in markers {
             guard let p = projection.point(marker.position) else { continue }
-            let below = marker.position.altitude < 0
+            // Drawn dimmer when on the half of the sky behind the viewer.
+            let below = projection.project(marker.position).behind
             let base: CGFloat
             switch marker.kind {
             case .sun: base = 5.5
@@ -305,13 +340,13 @@ enum SkyPainter {
             .concatenating(CGAffineTransform(translationX: center.x, y: center.y)))
     }
 
-    /// Bottom-left corner: the Moon's phase, how much is lit, and when it next rises or
+    /// Top-left corner: the Moon's phase, how much is lit, and when it next rises or
     /// sets, so it's there even when the Moon is below the horizon.
     private static func drawMoonBadge(_ moon: SkyScene.MoonInfo, southern: Bool, detailed: Bool,
                                       in context: inout GraphicsContext, size: CGSize, unit: CGFloat) {
         let r = 6.5 * unit
         let inset = 10 * unit
-        let center = CGPoint(x: inset + r, y: size.height - inset - r)
+        let center = CGPoint(x: inset + r, y: inset + r)
         // As seen from the northern hemisphere a waxing Moon is lit on the right.
         let litOnRight = moon.waxing != southern
         context.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
@@ -337,30 +372,29 @@ enum SkyPainter {
 
     private static func drawTrack(_ track: SkyScene.Track, projection: Projection,
                                   in context: inout GraphicsContext, unit: CGFloat) {
-        // Continuous subpaths, so the dot spacing runs evenly along each path.
-        var above = Path(), below = Path()
-        var aboveOpen = false, belowOpen = false
-        var previous: (point: CGPoint, isAbove: Bool)?
+        // Continuous subpaths, so the dot spacing runs evenly along each path. Parts on the
+        // half of the sky behind the viewer go in a dimmer path; below the horizon, nothing.
+        var front = Path(), behind = Path()
+        var frontOpen = false, behindOpen = false
+        var previous: (point: CGPoint, behind: Bool)?
         for h in track.points {
-            guard let p = projection.point(h) else {
-                previous = nil; aboveOpen = false; belowOpen = false
+            guard h.altitude >= -0.5 else {
+                previous = nil; frontOpen = false; behindOpen = false
                 continue
             }
-            let isAbove = h.altitude >= 0
-            if let prev = previous, hypot(p.x - prev.point.x, p.y - prev.point.y) < projection.radius {
-                if isAbove && prev.isAbove {
-                    if !aboveOpen { above.move(to: prev.point); aboveOpen = true }
-                    above.addLine(to: p)
-                    belowOpen = false
+            let (p, isBehind) = projection.project(h)
+            if let prev = previous {
+                if isBehind && prev.behind {
+                    if !behindOpen { behind.move(to: prev.point); behindOpen = true }
+                    behind.addLine(to: p)
+                    frontOpen = false
                 } else {
-                    if !belowOpen { below.move(to: prev.point); belowOpen = true }
-                    below.addLine(to: p)
-                    aboveOpen = false
+                    if !frontOpen { front.move(to: prev.point); frontOpen = true }
+                    front.addLine(to: p)
+                    behindOpen = false
                 }
-            } else {
-                aboveOpen = false; belowOpen = false
             }
-            previous = (p, isAbove)
+            previous = (p, isBehind)
         }
         let tint = color(for: track.kind)
         let isTrail = track.kind == .starTrail
@@ -368,8 +402,9 @@ enum SkyPainter {
         let width = (isTrail ? 0.7 : isSatellite ? 1.05 : 0.9) * unit
         let gap = (isTrail ? 3.2 : 2.8) * unit
         let dots = StrokeStyle(lineWidth: width, lineCap: .round, dash: [0.01, gap])
-        context.stroke(above, with: .color(tint.opacity(isTrail ? 0.16 : isSatellite ? 0.85 : 0.7)), style: dots)
-        context.stroke(below, with: .color(tint.opacity(isTrail ? 0.06 : 0.2)), style: dots)
+        let strength = isTrail ? 0.16 : isSatellite ? 0.85 : 0.7
+        context.stroke(front, with: .color(tint.opacity(strength)), style: dots)
+        context.stroke(behind, with: .color(tint.opacity(strength * 0.4)), style: dots)
     }
 
     /// Faint fixed specks so the background reads as deep space.
@@ -388,19 +423,23 @@ enum SkyPainter {
         }
     }
 
+    /// N, S, E, W around the horizon: E and W at its ends, the faced direction at the back
+    /// and the other at the front.
     private static func drawCompass(projection: Projection, in context: inout GraphicsContext,
                                     size: CGSize, unit: CGFloat) {
-        let inset = 10 * unit
+        let ry = projection.radius * CGFloat(sin(projection.tilt))
+        let o = projection.origin, r = projection.radius
+        let (left, right, back, front) = projection.facingSouth ? ("E", "W", "S", "N") : ("W", "E", "N", "S")
         let marks: [(String, CGPoint)] = [
-            ("N", CGPoint(x: projection.center.x, y: max(inset, projection.center.y - projection.radius + inset))),
-            ("S", CGPoint(x: projection.center.x, y: min(size.height - inset, projection.center.y + projection.radius - inset))),
-            ("E", CGPoint(x: max(inset, projection.center.x - projection.radius + inset), y: projection.center.y)),
-            ("W", CGPoint(x: min(size.width - inset, projection.center.x + projection.radius - inset), y: projection.center.y)),
+            (left, CGPoint(x: max(5 * unit, o.x - r - 5 * unit), y: o.y)),
+            (right, CGPoint(x: min(size.width - 5 * unit, o.x + r + 5 * unit), y: o.y)),
+            (back, CGPoint(x: o.x, y: o.y - ry - 5 * unit)),
+            (front, CGPoint(x: o.x, y: min(size.height - 4 * unit, o.y + ry + 5 * unit))),
         ]
         for (letter, point) in marks {
             context.draw(Text(letter)
                 .font(.system(size: 8 * unit, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.35)), at: point)
+                .foregroundColor(.white.opacity(0.4)), at: point)
         }
     }
 
@@ -424,12 +463,9 @@ struct SkyMapImage: View {
 
     var body: some View {
         GeometryReader { geometry in
-            // Wide maps (the medium widget) are zoomed in on what's up.
-            let wide = geometry.size.width > geometry.size.height * 1.6
             Image(size: geometry.size, opaque: !glass) { context in
                 SkyPainter.draw(scene, in: &context, size: geometry.size,
-                                showLabels: showLabels, transparent: glass,
-                                zoom: wide ? 1.5 : 1, focusOnBodies: wide)
+                                showLabels: showLabels, transparent: glass)
             }
             .widgetAccentedRenderingMode(glass ? .accented : .fullColor)
         }

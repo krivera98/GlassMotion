@@ -101,7 +101,7 @@ struct SkyView: View {
                     let scene = SkyScene.make(date: context.date, observer: observer, satellites: satellites)
                     VStack(alignment: .leading, spacing: 16) {
                         SkyMapImage(scene: scene, showLabels: showLabels)
-                            .aspectRatio(1, contentMode: .fit)
+                            .aspectRatio(1.35, contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                         upNow(scene)
                     }
