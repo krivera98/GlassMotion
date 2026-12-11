@@ -264,12 +264,92 @@ enum PassFeeds {
         }
         if !card.fableFinished.isEmpty {
             let finished = try await fableList(card.fableFinished)
-            let known = Dictionary(card.history.map { ($0.text, $0.date) }, uniquingKeysWith: { a, _ in a })
+            let known = Dictionary(card.history.map { ($0.text, $0) }, uniquingKeysWith: { a, _ in a })
             updated.history = finished.filter { $0.title != updated.title }.prefix(12).map { book in
-                LibraryCard.Entry(date: known[book.title] ?? book.added ?? .now, text: book.title)
+                known[book.title] ?? LibraryCard.Entry(date: book.added ?? .now, text: book.title)
             }
         }
         return updated
+    }
+
+    // MARK: Goodreads
+
+    /// The number in a Goodreads profile link ("goodreads.com/user/show/12345-alex"), or
+    /// the number itself.
+    static func goodreadsID(_ input: String) -> String? {
+        if let range = input.range(of: #"/(user/show|review/list|user/updates_rss|review/list_rss)/\d+"#, options: .regularExpression) {
+            return String(input[range]).filter(\.isNumber)
+        }
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed.allSatisfy(\.isNumber) ? trimmed : nil
+    }
+
+    /// Brings the card up to date from a public Goodreads profile: Currently Reading for the
+    /// book now, Read for the finished ones, and status updates ("on page 212 of 480") for
+    /// the page.
+    static func goodreads(_ card: LibraryCard) async throws -> LibraryCard {
+        guard let id = goodreadsID(card.goodreadsUser) else { throw PassFeedError.badName }
+        func shelf(_ name: String) async throws -> [[String: String]] {
+            guard let url = URL(string: "https://www.goodreads.com/review/list_rss/\(id)?shelf=\(name)&per_page=50") else { return [] }
+            return RSSItems.parse(try await fetch(url))
+        }
+        let reading = try await shelf("currently-reading")
+        let read = try await shelf("read")
+        guard !reading.isEmpty || !read.isEmpty else {
+            throw PassFeedError.nothingFound("any books on that profile (is it public?)")
+        }
+        var updated = card
+        updated.goodreadsUser = id
+        if let current = reading.first, let title = current["title"], !title.isEmpty {
+            let pages = Int(current["num_pages"] ?? "") ?? 0
+            if title != card.title {
+                updated.startBook(title: title, author: current["author_name"] ?? "", pages: pages,
+                                  now: rfc822(current["user_date_added"]) ?? .now)
+            } else if updated.totalPages == 0 {
+                updated.totalPages = pages
+            }
+            // The latest status update for this book.
+            if let url = URL(string: "https://www.goodreads.com/user/updates_rss/\(id)"),
+               let data = try? await fetch(url) {
+                for item in RSSItems.parse(data) {
+                    let text = (item["title"] ?? "") + " " + (item["description"] ?? "")
+                    guard text.localizedCaseInsensitiveContains(title.prefix(30)) else { continue }
+                    if let match = firstMatch(#"on page \d+ of \d+"#, in: text) {
+                        let numbers = match.split(separator: " ").compactMap { Int($0) }
+                        if numbers.count == 2 {
+                            updated.pagesRead = numbers[0]
+                            if numbers[1] > 0 { updated.totalPages = numbers[1] }
+                        }
+                    } else if let match = firstMatch(#"\d+% done"#, in: text), let percent = Int(match.filter(\.isNumber)),
+                              updated.totalPages > 0 {
+                        updated.pagesRead = updated.totalPages * percent / 100
+                    } else {
+                        continue
+                    }
+                    if updated.pagesRead != card.pagesRead || title != card.title { updated.logProgress() }
+                    break
+                }
+            }
+        }
+        let known = Dictionary(card.history.map { ($0.text, $0) }, uniquingKeysWith: { a, _ in a })
+        let finished = read.compactMap { item -> LibraryCard.Entry? in
+            guard let title = item["title"], !title.isEmpty, title != updated.title else { return nil }
+            return known[title] ?? LibraryCard.Entry(date: rfc822(item["user_read_at"]) ?? rfc822(item["user_date_added"]) ?? .now,
+                                                     text: title)
+        }
+        if !finished.isEmpty {
+            updated.history = Array(finished.sorted { $0.date > $1.date }.prefix(12))
+        }
+        return updated
+    }
+
+    /// Whichever service the card is connected to.
+    static func library(_ card: LibraryCard) async throws -> LibraryCard {
+        switch card.source {
+        case .fable: try await fable(card)
+        case .goodreads: try await goodreads(card)
+        case .none: card
+        }
     }
 
     // MARK: Calendar

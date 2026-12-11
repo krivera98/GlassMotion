@@ -3,14 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WidgetKit
 
-/// The Pass tab: a movie ticket from your last logged film, a library card for what you're
-/// reading, and a boarding pass for your next flight. Each can also go on the Home Screen
-/// with the Pass widget.
+/// The Pass tab: a movie ticket from your last logged film, a library card that keeps your
+/// reading record, and a boarding pass for your next flight. Each can also go on the Home
+/// Screen with the Pass widget.
 struct PassView: View {
     @State private var passes = PassStore.load()
     @State private var poster = PassStore.poster()
-    @State private var editing: Editing?
-    @State private var styling: Editing?
+    @State private var sheet: Sheet?
     @State private var refreshing = false
     @AppStorage("passPreviewSize") private var previewSize: PassSize = .medium
 
@@ -19,26 +18,32 @@ struct PassView: View {
         var id: String { rawValue }
     }
 
+    enum Sheet: Identifiable {
+        case setup(Editing), edit(Editing), style(Editing), logPage
+        var id: String {
+            switch self {
+            case .setup(let kind): "setup-\(kind.rawValue)"
+            case .edit(let kind): "edit-\(kind.rawValue)"
+            case .style(let kind): "style-\(kind.rawValue)"
+            case .logPage: "log"
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 30) {
                     Picker("Size", selection: $previewSize) {
                         ForEach(PassSize.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    passSection("Movie Ticket", subtitle: source(for: .movie), kind: .movie) {
-                        card(.movie, style: passes.movieStyle)
-                    }
-                    passSection("Library Card", subtitle: source(for: .library), kind: .library) {
-                        card(.library, style: passes.libraryStyle)
-                    }
-                    passSection("Boarding Pass", subtitle: source(for: .flight), kind: .flight) {
-                        card(.flight, style: passes.flightStyle)
-                    }
+                    passSection("Movie Ticket", kind: .movie)
+                    passSection("Library Card", kind: .library)
+                    passSection("Boarding Pass", kind: .flight)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("On the Home Screen").font(.headline)
-                        Text("Add the Pass widget in any size (each has its own layout), then touch and hold it, choose Edit Widget and pick which pass it shows. On the boarding pass, the plane moves along the route as departure gets closer.")
+                        Text("Touch and hold the Home Screen, tap Edit > Add Widget, find GlassMotion and add the Pass widget in any size. Then touch and hold it, choose Edit Widget and pick which pass it shows.")
                             .foregroundStyle(.secondary)
                     }
                     .font(.footnote)
@@ -49,56 +54,155 @@ struct PassView: View {
             .refreshable { await refreshFeeds() }
             .task { await refreshFeeds() }
             .onReceive(NotificationCenter.default.publisher(for: .passesChanged)) { _ in passes = PassStore.load() }
-            .sheet(item: $editing) { kind in
-                NavigationStack {
-                    switch kind {
-                    case .movie: MovieEditor(ticket: passes.movie, poster: poster) { ticket, image in
-                        passes.movie = ticket
-                        poster = image
-                        PassStore.savePoster(image)
-                        save()
-                    }
-                    case .library: LibraryEditor(card: passes.library) { passes.library = $0; save() }
-                    case .flight: FlightEditor(pass: passes.flight) { passes.flight = $0; save() }
-                    }
-                }
-            }
-            .sheet(item: $styling) { kind in
-                NavigationStack {
-                    PassStyleEditor(style: style(for: kind), original: defaultStyle(for: kind), size: previewSize.size,
-                                    preview: { AnyView(card(kind, style: $0)) }) { newStyle in
-                        switch kind {
-                        case .movie: passes.movieStyle = newStyle
-                        case .library: passes.libraryStyle = newStyle
-                        case .flight: passes.flightStyle = newStyle
-                        }
-                        save()
-                    }
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
+                case .setup(let kind): setup(kind)
+                case .edit(let kind): NavigationStack { editor(kind) }
+                case .style(let kind): NavigationStack { styleEditor(kind) }
+                case .logPage:
+                    PageLogSheet(card: passes.library) { passes.library = $0; save() }
                 }
             }
         }
     }
 
-    private func passSection<Card: View>(_ title: String, subtitle: String, kind: Editing,
-                                         @ViewBuilder card: () -> Card) -> some View {
+    private func isEmpty(_ kind: Editing) -> Bool {
+        switch kind {
+        case .movie: passes.movie.isEmpty
+        case .library: passes.library.isEmpty
+        case .flight: passes.flight.isEmpty
+        }
+    }
+
+    private func passSection(_ title: String, kind: Editing) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.title3.bold())
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    Text(source(for: kind)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { styling = kind } label: { Image(systemName: "paintpalette") }
+                if !isEmpty(kind) {
+                    Menu {
+                        Button { sheet = .edit(kind) } label: { Label("Edit Details", systemImage: "pencil") }
+                        Button { sheet = .setup(kind) } label: { Label(kind == .flight ? "New Boarding Pass" : "Change Where It Comes From", systemImage: "arrow.triangle.2.circlepath") }
+                        Button { sheet = .style(kind) } label: { Label("Colors and Fonts", systemImage: "paintpalette") }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 30, height: 22)
+                    }
                     .buttonStyle(.bordered)
-                    .accessibilityLabel("Style")
-                Button("Edit") { editing = kind }
-                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Options")
+                }
             }
-            ScaledPass(size: previewSize.size) { card() }
+            ScaledPass(size: previewSize.size) { card(kind, style: style(for: kind)) }
                 .aspectRatio(previewSize.size.width / previewSize.size.height, contentMode: .fit)
                 .frame(maxWidth: previewSize == .small ? 220 : .infinity)
                 .frame(maxWidth: .infinity)
-                .onTapGesture { editing = kind }
+                .opacity(isEmpty(kind) ? 0.55 : 1)
+                .onTapGesture { sheet = isEmpty(kind) ? .setup(kind) : .edit(kind) }
+            actions(kind)
+        }
+    }
+
+    /// The one or two things to do next, as plain buttons under the pass.
+    @ViewBuilder
+    private func actions(_ kind: Editing) -> some View {
+        if isEmpty(kind) {
+            Button { sheet = .setup(kind) } label: {
+                Label(setupTitle(kind), systemImage: "plus.circle.fill").bold().frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        } else if kind == .library {
+            HStack {
+                if !passes.library.title.isEmpty {
+                    Button { sheet = .logPage } label: {
+                        Label("Log Page", systemImage: "bookmark.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button {
+                        var card = passes.library
+                        card.startBook(title: "", author: "", pages: 0)
+                        passes.library = card
+                        save()
+                        sheet = .edit(.library)
+                    } label: {
+                        Label("Finished It", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button { sheet = .edit(.library) } label: {
+                        Label("Add the Book You're Reading", systemImage: "plus").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .controlSize(.large)
+        } else if kind == .flight {
+            Button { sheet = .setup(.flight) } label: {
+                Label("Import a New Boarding Pass", systemImage: "airplane.departure").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
+    }
+
+    private func setupTitle(_ kind: Editing) -> String {
+        switch kind {
+        case .movie: "Set Up Your Movie Ticket"
+        case .library: "Set Up Your Reading Record"
+        case .flight: "Add Your Boarding Pass"
+        }
+    }
+
+    @ViewBuilder
+    private func setup(_ kind: Editing) -> some View {
+        switch kind {
+        case .movie:
+            MovieSetup { ticket, image in
+                passes.movie = ticket
+                poster = image
+                PassStore.savePoster(image)
+                save()
+            } onManual: { openLater(.edit(.movie)) }
+        case .library:
+            LibrarySetup(card: passes.library) { passes.library = $0; save() } onManual: { openLater(.edit(.library)) }
+        case .flight:
+            FlightSetup(pass: passes.flight, style: passes.flightStyle) { passes.flight = $0; save() } onManual: { openLater(.edit(.flight)) }
+        }
+    }
+
+    /// Opens another sheet once the current one has gone.
+    private func openLater(_ next: Sheet) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            sheet = next
+        }
+    }
+
+    @ViewBuilder
+    private func editor(_ kind: Editing) -> some View {
+        switch kind {
+        case .movie: MovieEditor(ticket: passes.movie, poster: poster) { ticket, image in
+            passes.movie = ticket
+            poster = image
+            PassStore.savePoster(image)
+            save()
+        }
+        case .library: LibraryEditor(card: passes.library) { passes.library = $0; save() }
+        case .flight: FlightEditor(pass: passes.flight) { passes.flight = $0; save() }
+        }
+    }
+
+    private func styleEditor(_ kind: Editing) -> some View {
+        PassStyleEditor(style: style(for: kind), original: defaultStyle(for: kind), size: previewSize.size,
+                        preview: { AnyView(card(kind, style: $0)) }) { newStyle in
+            switch kind {
+            case .movie: passes.movieStyle = newStyle
+            case .library: passes.libraryStyle = newStyle
+            case .flight: passes.flightStyle = newStyle
+            }
+            save()
         }
     }
 
@@ -133,12 +237,18 @@ struct PassView: View {
     private func source(for kind: Editing) -> String {
         switch kind {
         case .movie:
-            passes.movie.letterboxdUser.isEmpty ? "Type in a film, or connect Letterboxd" : "From Letterboxd · \(passes.movie.letterboxdUser)"
+            if passes.movie.isEmpty { return "The last film you watched, as a ticket stub" }
+            return passes.movie.letterboxdUser.isEmpty ? "Typed in" : "From Letterboxd · updates when you log a film"
         case .library:
-            passes.library.fableReading.isEmpty ? "Your reading record · type in a book, or connect Fable" : "From Fable · \(passes.library.progressText())"
+            let card = passes.library
+            if card.isEmpty { return "What you're reading and when you'll finish" }
+            let from = card.isConnected ? "From \(card.source.title)" : "Typed in"
+            return card.title.isEmpty ? from : "\(from) · \(card.progressText())"
         case .flight:
-            passes.flight.flight.isEmpty ? "Import your boarding pass, or find your flight in Calendar"
-                : ["Flight \(passes.flight.flight)", passes.flight.travelClass].filter { !$0.isEmpty }.joined(separator: " · ")
+            if passes.flight.isEmpty { return "From your real boarding pass" }
+            return ["Flight \(passes.flight.flight)", passes.flight.travelClass,
+                    passes.flight.departure.formatted(date: .abbreviated, time: .shortened)]
+                .filter { !$0.isEmpty && $0 != "Flight " }.joined(separator: " · ")
         }
     }
 
@@ -161,8 +271,8 @@ struct PassView: View {
             PassStore.savePoster(found.1)
             changed = true
         }
-        if !passes.library.fableReading.isEmpty || !passes.library.fableFinished.isEmpty,
-           let card = try? await PassFeeds.fable(passes.library), card != passes.library {
+        if passes.library.isConnected,
+           let card = try? await PassFeeds.library(passes.library), card != passes.library {
             passes.library = card
             changed = true
         }
@@ -197,9 +307,7 @@ struct MovieEditor: View {
     var body: some View {
         Form {
             Section {
-                TextField("Letterboxd username", text: $username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                PasteLinkField(placeholder: "Letterboxd username or profile link", text: $username)
                 Button {
                     Task { await load() }
                 } label: {
@@ -277,28 +385,38 @@ struct LibraryEditor: View {
     var body: some View {
         Form {
             Section {
-                TextField("Currently Reading list link", text: $card.fableReading)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                TextField("Finished list link (optional)", text: $card.fableFinished)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                Button {
-                    Task { await load() }
-                } label: {
-                    HStack {
-                        Text("Get My Books")
-                        if loading { Spacer(); ProgressView() }
-                    }
+                Picker("Books from", selection: $card.source) {
+                    ForEach(ReadingSource.allCases) { Text($0.title).tag($0) }
                 }
-                .disabled((card.fableReading.isEmpty && card.fableFinished.isEmpty) || loading)
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+                switch card.source {
+                case .fable:
+                    PasteLinkField(placeholder: "Currently Reading list link", text: $card.fableReading)
+                    PasteLinkField(placeholder: "Finished list link (optional)", text: $card.fableFinished)
+                case .goodreads:
+                    PasteLinkField(placeholder: "Goodreads profile link", text: $card.goodreadsUser)
+                case .none:
+                    EmptyView()
+                }
+                if card.source != .none {
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        HStack {
+                            Label("Update Now", systemImage: "arrow.clockwise")
+                            if loading { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(!card.isConnected || loading)
+                }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-            } header: {
-                Text("From Fable")
             } footer: {
-                Text("In Fable, open a list, set who can see it to Everyone, then Share and copy the link. Fable has no official way for other apps to read lists, so this uses the one its website uses and may stop working if Fable changes it. Fable doesn't share page progress publicly, so log your page below.")
+                switch card.source {
+                case .fable: Text("Paste the share link of each Fable list (set to Everyone). Fable has no official way for apps to read lists, so this could stop working if Fable changes it. Log your page with Log Page under the card.")
+                case .goodreads: Text("Paste your public Goodreads profile link. Your page comes from the progress updates you post in Goodreads.")
+                case .none: Text("Type the book in below and log your page as you read.")
+                }
             }
 
             Section {
@@ -378,7 +496,7 @@ struct LibraryEditor: View {
         loading = true
         defer { loading = false }
         do {
-            card = try await PassFeeds.fable(card)
+            card = try await PassFeeds.library(card)
             message = card.title.isEmpty ? "Got your finished books." : "Reading \(card.title)."
         } catch {
             message = error.localizedDescription
@@ -392,20 +510,17 @@ struct FlightEditor: View {
 
     @State private var loading = false
     @State private var message: String?
-    @State private var photoItem: PhotosPickerItem?
-    @State private var pickingPhoto = false
-    @State private var pickingFile = false
-    @State private var scanning = false
+    @State private var importSource: PassImportSource?
 
     var body: some View {
         Form {
             Section {
                 Menu {
-                    Button { pickingPhoto = true } label: { Label("Screenshot or Photo", systemImage: "photo") }
-                    Button { pickingFile = true } label: { Label("Wallet Pass or PDF", systemImage: "doc") }
                     if BoardingPassScanner.isAvailable {
-                        Button { scanning = true } label: { Label("Scan the Barcode", systemImage: "barcode.viewfinder") }
+                        Button { importSource = .scan } label: { Label("Scan the Barcode", systemImage: "barcode.viewfinder") }
                     }
+                    Button { importSource = .photo } label: { Label("Screenshot or Photo", systemImage: "photo") }
+                    Button { importSource = .file } label: { Label("Wallet Pass or PDF", systemImage: "doc") }
                 } label: {
                     HStack {
                         Label("Import My Boarding Pass", systemImage: "airplane.departure")
@@ -419,7 +534,7 @@ struct FlightEditor: View {
                 }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             } footer: {
-                Text("Import reads your real boarding pass: a screenshot from the airline's app, the Wallet pass (in Wallet, tap ··· > Share Pass, then Save to Files), the PDF from the airline's email, or the barcode itself. The barcode holds your name, flight, route, seat, class and booking code, but not the time or gate, so those come from the printed text when they're on it. You can also share a Wallet pass file straight to GlassMotion.")
+                Text("The barcode on your pass has your name, flight, route, seat, class and booking code, but not the time or gate. Those are read from the printed text when they're on it; otherwise add them below.")
             }
 
             Section("Flight") {
@@ -456,53 +571,22 @@ struct FlightEditor: View {
         .navigationTitle("Boarding Pass")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(EditorButtons { onSave(pass) })
-        .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
-            Task {
-                await importing {
-                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-                        throw BoardingPassImport.ImportError.unreadable
-                    }
-                    return BoardingPassImport.combine(try await BoardingPassImport.read(image: image))
-                }
-                photoItem = nil
+        .modifier(BoardingPassImporting(source: $importSource, loading: $loading) { result in
+            switch result {
+            case .success(let found): imported(found)
+            case .failure(let error): message = error.localizedDescription
             }
-        }
-        .fileImporter(isPresented: $pickingFile,
-                      allowedContentTypes: [UTType("com.apple.pkpass") ?? .data, .pdf, .image]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await importing { try await BoardingPassImport.read(file: url) } }
-        }
-        .sheet(isPresented: $scanning) {
-            NavigationStack {
-                BoardingPassScanner { found in
-                    scanning = false
-                    Task { await importing { found } }
-                }
-                .ignoresSafeArea()
-                .navigationTitle("Scan the Barcode")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } } }
-            }
-        }
+        })
     }
 
-    private func importing(_ read: () async throws -> BoardingPassImport.Found) async {
-        loading = true
-        defer { loading = false }
-        do {
-            let found = try await read()
-            pass = found.apply(to: pass)
-            var missing: [String] = []
-            if found.departure == nil && found.boarding == nil { missing.append("departure time") }
-            if found.gate == nil { missing.append("gate") }
-            let flight = pass.flight.isEmpty ? "your flight" : pass.flight
-            message = missing.isEmpty ? "Imported \(flight)."
-                : "Imported \(flight). Check the \(missing.joined(separator: " and ")) below; the pass didn't show \(missing.count == 1 ? "it" : "them")."
-        } catch {
-            message = error.localizedDescription
-        }
+    private func imported(_ found: BoardingPassImport.Found) {
+        pass = found.apply(to: pass)
+        var missing: [String] = []
+        if found.departure == nil && found.boarding == nil { missing.append("departure time") }
+        if found.gate == nil { missing.append("gate") }
+        let flight = pass.flight.isEmpty ? "your flight" : pass.flight
+        message = missing.isEmpty ? "Imported \(flight)."
+            : "Imported \(flight). Check the \(missing.joined(separator: " and ")) below; the pass didn't show \(missing.count == 1 ? "it" : "them")."
     }
 
     private func find() async {

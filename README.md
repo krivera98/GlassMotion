@@ -96,10 +96,12 @@ tab previews whichever size you pick.
   film in.
 - **Library Card**: a reading record. The top line is the book you're reading now, its due
   date is when you'll finish at your own pace (worked out from the pages you log), and the
-  books you've finished are stamped below. Books come from your public Fable lists
-  (Currently Reading and Finished, shared with Everyone): Fable has no official API, so
-  this uses the same unofficial endpoint its website uses and may break if Fable changes
-  it. Fable doesn't publish page progress, so you log your page in the app.
+  books you've finished are stamped below and crossed off. Books come from Fable or
+  Goodreads, your choice. Fable: your public Currently Reading and Finished lists (shared
+  with Everyone); Fable has no official API, so this uses the same unofficial endpoint its
+  website uses and may break if Fable changes it, and you log your page with Log Page.
+  Goodreads: your public Currently Reading and Read shelves, with your page taken from
+  the progress updates you post.
 - **Boarding Pass**: filled from your actual boarding pass. Import a screenshot from the
   airline app, the Wallet pass file, the PDF from the airline's email, or scan the
   barcode with the camera. The barcode (IATA BCBP) gives your name, flight, route, seat,
@@ -178,6 +180,7 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `App/PassFeeds.swift` | Letterboxd and Fable feeds, flight from Calendar |
 | `App/BoardingPassImport.swift` | Boarding pass import: barcode, Wallet pass, screenshot, PDF, camera |
 | `App/PassView.swift` | Pass tab and its editors |
+| `App/PassSetup.swift` | Step-by-step setup for each pass, and Log Page |
 | `Widget/PassWidget.swift` | Pass widget |
 
 ## Credits

@@ -49,6 +49,8 @@ struct LibraryCard: Codable, Equatable {
     /// Books finished, newest first.
     var history: [Entry] = []
     var goodreadsUser = ""
+    /// Where the books come from.
+    var source: ReadingSource = .none
     var pagesRead = 0
     var totalPages = 0
     var started = Date()
@@ -121,7 +123,7 @@ struct LibraryCard: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, author, borrower, dueDate, history, goodreadsUser, pagesRead, totalPages, started, progressLog,
+        case title, author, borrower, dueDate, history, goodreadsUser, source, pagesRead, totalPages, started, progressLog,
              fableReading, fableFinished
     }
 
@@ -140,7 +142,40 @@ struct LibraryCard: Codable, Equatable {
         progressLog = try c.decodeIfPresent([ProgressPoint].self, forKey: .progressLog) ?? []
         fableReading = try c.decodeIfPresent(String.self, forKey: .fableReading) ?? ""
         fableFinished = try c.decodeIfPresent(String.self, forKey: .fableFinished) ?? ""
+        source = try c.decodeIfPresent(ReadingSource.self, forKey: .source)
+            ?? (!fableReading.isEmpty || !fableFinished.isEmpty ? .fable : !goodreadsUser.isEmpty ? .goodreads : .none)
     }
+}
+
+enum ReadingSource: String, Codable, CaseIterable, Identifiable {
+    case fable, goodreads, none
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .fable: "Fable"
+        case .goodreads: "Goodreads"
+        case .none: "Type It In"
+        }
+    }
+}
+
+extension LibraryCard {
+    var isConnected: Bool {
+        switch source {
+        case .fable: !fableReading.isEmpty || !fableFinished.isEmpty
+        case .goodreads: !goodreadsUser.isEmpty
+        case .none: false
+        }
+    }
+    var isEmpty: Bool { title.isEmpty && history.isEmpty }
+}
+
+extension MovieTicket {
+    var isEmpty: Bool { title.isEmpty }
+}
+
+extension BoardingPass {
+    var isEmpty: Bool { flight.isEmpty && from.isEmpty && to.isEmpty }
 }
 
 struct BoardingPass: Codable, Equatable {

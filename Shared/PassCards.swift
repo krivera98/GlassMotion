@@ -606,6 +606,15 @@ struct LibraryCardView: View {
                             .foregroundStyle(handInk.opacity(row.isDue ? 1 : 0.8))
                             .lineLimit(1)
                             .minimumScaleFactor(0.4)
+                            // Finished books are crossed off in pen.
+                            .overlay {
+                                if !row.isDue && !row.text.isEmpty {
+                                    PenStrike(seed: index)
+                                        .stroke(handInk.opacity(0.85),
+                                                style: StrokeStyle(lineWidth: max(1, handSize * 0.085), lineCap: .round, lineJoin: .round))
+                                        .padding(.horizontal, -2)
+                                }
+                            }
                             .padding(.leading, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -641,6 +650,33 @@ struct LibraryCardView: View {
         }
         .printed(dark: style.palette.isDark)
         .frame(height: 22)
+    }
+}
+
+/// A quick line through a word, the way a finished book gets crossed off a list: a little
+/// slanted and bowed, sometimes gone over twice.
+struct PenStrike: Shape {
+    var seed: Int
+
+    func path(in rect: CGRect) -> Path {
+        var state = UInt64(truncatingIfNeeded: seed &* 2_654_435_761 &+ 97)
+        func random() -> CGFloat {
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            return CGFloat(state % 1000) / 1000
+        }
+        let h = rect.height
+        var path = Path()
+        let startY = rect.minY + h * (0.5 + random() * 0.16)
+        let endY = rect.minY + h * (0.4 + random() * 0.16)
+        path.move(to: CGPoint(x: rect.minX, y: startY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: endY),
+                          control: CGPoint(x: rect.midX, y: (startY + endY) / 2 + h * (random() - 0.5) * 0.18))
+        if random() > 0.45 {
+            // Back across, a touch lower.
+            path.addQuadCurve(to: CGPoint(x: rect.minX + rect.width * (0.05 + random() * 0.12), y: startY + h * 0.05),
+                              control: CGPoint(x: rect.midX, y: (startY + endY) / 2 + h * (0.04 + random() * 0.08)))
+        }
+        return path
     }
 }
 
