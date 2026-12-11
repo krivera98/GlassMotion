@@ -4,7 +4,12 @@ import SwiftUI
 struct GlassMotionApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            TabView {
+                ContentView()
+                    .tabItem { Label("Media", systemImage: "photo.stack") }
+                SkyView()
+                    .tabItem { Label("Sky", systemImage: "sparkles") }
+            }
         }
     }
 }

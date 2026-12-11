@@ -5,6 +5,7 @@ import WidgetKit
 struct GlassMotionWidgetBundle: WidgetBundle {
     var body: some Widget {
         GlassMotionWidget()
+        SkyMapWidget()
     }
 }
 

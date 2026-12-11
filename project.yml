@@ -33,6 +33,7 @@ targets:
         CFBundleDisplayName: GlassMotion
         AppGroupID: $(APP_GROUP_ID)
         UILaunchScreen: {}
+        NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     entitlements:
@@ -58,6 +59,8 @@ targets:
       properties:
         CFBundleDisplayName: GlassMotion
         AppGroupID: $(APP_GROUP_ID)
+        NSWidgetWantsLocation: true
+        NSLocationWhenInUseUsageDescription: The Sky Above You widget uses your location to draw the sky where you are.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

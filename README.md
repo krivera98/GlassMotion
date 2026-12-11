@@ -17,7 +17,30 @@ tinted or clear look (iOS 26).
   it, tinted and clear modes turn widget pictures into a washed-out single color. In those
   modes iOS replaces the black background with glass, and the picture stays in color.
 
-## How the animation works, and its limits
+## Sky Above You
+
+The **Sky** tab and the **Sky Above You** widget draw the sky over where you are, with
+north at the top, the point straight overhead in the middle and the horizon as a faint
+circle (dimmed parts are below it):
+
+- **Planets, the Sun and the Moon**, with dotted paths for the next 24 hours. As the sky
+  turns, these form rings around the pole star.
+- **The ISS, Hubble and China's Tiangong station**, with their path for about the next
+  orbit: the long arcs across the sky.
+- **JWST**, drawn at the point opposite the Sun. It orbits a point 1.5 million km beyond
+  Earth on the night side, so this is within about 15 degrees.
+- **925 stars brighter than magnitude 4.5**, with faint daily circles for the brightest.
+
+The app follows your location while the Sky tab is open. The widget gets a fresh
+location each time it refreshes (about every 30 minutes, when iOS allows), so the map
+follows you as you move. Your location stays on the phone. The only download is public
+satellite orbit data from CelesTrak, at most every 12 hours.
+
+How accurate it is: the Sun, Moon and planets are within 0.05 degrees (checked against
+astropy). Satellites use the published orbits with the main drift terms, within about 10
+km of the full SGP4 model over a day, or about 1 degree on the map.
+
+
 
 Widgets cannot play video or GIFs: WidgetKit draws them as still snapshots. The app
 converts each GIF or clip into frames (at most 30), and the widget uses WidgetKit's
@@ -86,3 +109,17 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `Widget/AnimatedFramesView.swift` | Frame-by-frame animation on the Home Screen |
 | `App/Assets.xcassets` | App icon: light, dark and tinted versions |
 | `Tools/make-icon.py` | Draws the icon (`python3 Tools/make-icon.py`, needs Pillow) |
+| `Shared/Astronomy.swift` | Sun, Moon, planet and satellite positions |
+| `Shared/BrightStars.swift` | Star catalog (from the HYG database) |
+| `Shared/SkyMap.swift` | Builds and draws the sky map |
+| `Shared/SkyStore.swift` | Location and satellite orbits shared with the widget |
+| `App/SkyView.swift` | Sky tab |
+| `Widget/SkyMapWidget.swift` | Sky Above You widget |
+
+## Credits
+
+- Star positions: [HYG database](https://github.com/astronexus/HYG-Database) v4.1 by
+  David Nash, CC BY-SA 4.0.
+- Planet positions: orbital elements from Paul Schlyter's
+  [How to compute planetary positions](https://stjarnhimlen.se/comp/ppcomp.html).
+- Satellite orbits: [CelesTrak](https://celestrak.org).
