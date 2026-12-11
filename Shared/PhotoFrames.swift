@@ -435,7 +435,7 @@ enum FramePainter {
             tape(in: &context, center: CGPoint(x: card.maxX - card.width * 0.05, y: card.minY + card.width * 0.05),
                  length: length, thickness: thickness, angle: .pi / 4 + random.next(-0.08...0.08), random: &random)
         case .pin:
-            pin(in: &context, at: CGPoint(x: card.midX, y: card.minY + card.width * 0.03), radius: card.width * 0.065)
+            pin(in: &context, at: CGPoint(x: card.midX, y: card.minY + card.width * 0.035), radius: card.width * 0.08)
         }
     }
 
@@ -498,10 +498,10 @@ enum FramePainter {
         blurred.addFilter(.blur(radius: r * 0.3))
         var needle = Path()
         needle.move(to: point)
-        needle.addLine(to: CGPoint(x: point.x + r * 2.4, y: point.y + r * 2.6))
-        blurred.stroke(needle, with: .color(.black.opacity(0.3)), lineWidth: r * 0.22)
-        blurred.fill(Path(ellipseIn: CGRect(x: point.x + r * 0.5, y: point.y + r * 0.6, width: r * 2.2, height: r * 1.7)),
-                     with: .color(.black.opacity(0.4)))
+        needle.addLine(to: CGPoint(x: point.x + r * 1.1, y: point.y + r * 1.2))
+        blurred.stroke(needle, with: .color(.black.opacity(0.3)), lineWidth: r * 0.2)
+        blurred.fill(Path(ellipseIn: CGRect(x: point.x - r * 0.75, y: point.y - r * 0.45, width: r * 2, height: r * 1.3)),
+                     with: .color(.black.opacity(0.38)))
         // Base: a wide flat disc on the paper.
         let base = CGRect(x: point.x - r, y: point.y - r * 0.55, width: r * 2, height: r * 1.1)
         context.fill(Path(ellipseIn: base), with: .linearGradient(
