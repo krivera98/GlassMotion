@@ -200,6 +200,9 @@ struct PhotoFrameView<Photo: View>: View {
             .widgetAccentedRenderingMode(rendering)
         }
         .frame(width: strip.width, height: strip.height, alignment: .topLeading)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.5), radius: 1, y: 1)
+        .shadow(color: .black.opacity(0.35), radius: 6 * unit, y: 4 * unit)
         .rotationEffect(.degrees(angle))
         .position(x: size.width / 2, y: size.height / 2)
     }
@@ -308,11 +311,24 @@ enum FramePainter {
         case .print: (Color(red: 0.98, green: 0.975, blue: 0.96), Color(red: 0.9, green: 0.89, blue: 0.87))
         case .old: (Color(red: 0.93, green: 0.87, blue: 0.74), Color(red: 0.8, green: 0.71, blue: 0.55))
         }
-        // Shadow: a soft one plus a tighter one where the card touches.
-        var shadow = context
-        shadow.addFilter(.shadow(color: .black.opacity(0.35), radius: rect.width * 0.05, x: rect.width * 0.01, y: rect.width * 0.035))
-        shadow.addFilter(.shadow(color: .black.opacity(0.25), radius: rect.width * 0.008, x: 0, y: rect.width * 0.006))
-        shadow.fill(path, with: .color(bottom))
+        let w = rect.width
+        // Shadows. The bottom right corner is lifted off the surface a little, so its
+        // shadow falls farther and softer; where the card lies flat it is tight and dark.
+        var lifted = Path()
+        lifted.move(to: CGPoint(x: rect.minX + w * 0.02, y: rect.minY + w * 0.03))
+        lifted.addLine(to: CGPoint(x: rect.maxX + w * 0.01, y: rect.minY + w * 0.03))
+        lifted.addLine(to: CGPoint(x: rect.maxX + w * 0.045, y: rect.maxY + w * 0.06))
+        lifted.addLine(to: CGPoint(x: rect.minX + w * 0.01, y: rect.maxY + w * 0.035))
+        lifted.closeSubpath()
+        var soft = context
+        soft.addFilter(.blur(radius: w * 0.04))
+        soft.fill(lifted, with: .color(.black.opacity(0.42)))
+        var contact = context
+        contact.addFilter(.blur(radius: max(0.6, w * 0.006)))
+        contact.fill(path.applying(CGAffineTransform(translationX: w * 0.002, y: w * 0.006)), with: .color(.black.opacity(0.45)))
+        // The paper's thickness, seen along the bottom and right edges.
+        context.fill(path.applying(CGAffineTransform(translationX: 0.5, y: 0.8)),
+                     with: .color(Color(red: 0.55, green: 0.53, blue: 0.5)))
         context.fill(path, with: .linearGradient(Gradient(colors: [top, bottom]),
                                                  startPoint: CGPoint(x: rect.minX, y: rect.minY),
                                                  endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
@@ -334,8 +350,20 @@ enum FramePainter {
                                                    center: center, startRadius: 0, endRadius: r))
             }
         }
+        // The card curls a touch: light along the top, a soft shade toward the lifted corner.
+        var curl = context
+        curl.clip(to: path)
+        curl.fill(Path(rect.insetBy(dx: -2, dy: -2)), with: .linearGradient(
+            Gradient(stops: [.init(color: .white.opacity(0.35), location: 0),
+                             .init(color: .clear, location: 0.35),
+                             .init(color: .clear, location: 0.7),
+                             .init(color: .black.opacity(0.08), location: 0.92),
+                             .init(color: .white.opacity(0.12), location: 1)]),
+            startPoint: CGPoint(x: rect.minX, y: rect.minY), endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
         // A thin light edge, as paper catches the light.
-        context.stroke(path, with: .color(.white.opacity(0.5)), lineWidth: 0.5)
+        context.stroke(path, with: .linearGradient(Gradient(colors: [.white.opacity(0.8), .white.opacity(0.1)]),
+                                                   startPoint: CGPoint(x: rect.minX, y: rect.minY),
+                                                   endPoint: CGPoint(x: rect.maxX, y: rect.maxY)), lineWidth: 0.6)
     }
 
     /// The wavy cut edge of old photo prints.
@@ -363,18 +391,30 @@ enum FramePainter {
         return path
     }
 
-    /// A light sheen and a thin inner edge over a picture, so it reads as a print.
+    /// A print's surface over a picture: set into the paper (shadow along the top and left
+    /// inside edges), with a sheen and a soft reflection across it.
     static func gloss(in context: inout GraphicsContext, rect: CGRect, strength: Double) {
-        context.fill(Path(rect), with: .linearGradient(
+        var inside = context
+        inside.clip(to: Path(rect))
+        let depth = max(1.5, min(rect.width, rect.height) * 0.035)
+        inside.fill(Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: depth)), with: .linearGradient(
+            Gradient(colors: [.black.opacity(0.28 * strength), .clear]),
+            startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.minY + depth)))
+        inside.fill(Path(CGRect(x: rect.minX, y: rect.minY, width: depth, height: rect.height)), with: .linearGradient(
+            Gradient(colors: [.black.opacity(0.18 * strength), .clear]),
+            startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.minX + depth, y: 0)))
+        inside.fill(Path(rect), with: .linearGradient(
             Gradient(stops: [
-                .init(color: .white.opacity(0.16 * strength), location: 0),
-                .init(color: .white.opacity(0.03 * strength), location: 0.45),
-                .init(color: .clear, location: 0.55),
+                .init(color: .white.opacity(0.18 * strength), location: 0),
+                .init(color: .white.opacity(0.04 * strength), location: 0.3),
+                .init(color: .clear, location: 0.42),
+                .init(color: .white.opacity(0.1 * strength), location: 0.5),
+                .init(color: .clear, location: 0.6),
                 .init(color: .white.opacity(0.05 * strength), location: 1),
             ]),
             startPoint: CGPoint(x: rect.minX, y: rect.minY),
             endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
-        context.stroke(Path(rect.insetBy(dx: 0.25, dy: 0.25)), with: .color(.black.opacity(0.18 * strength)), lineWidth: 0.5)
+        context.stroke(Path(rect.insetBy(dx: 0.25, dy: 0.25)), with: .color(.black.opacity(0.22 * strength)), lineWidth: 0.5)
     }
 
     // MARK: Tape and pins
@@ -447,29 +487,43 @@ enum FramePainter {
             startPoint: CGPoint(x: center.x, y: center.y - halfT), endPoint: CGPoint(x: center.x, y: center.y + halfT)))
     }
 
-    /// A blue push pin seen from above: shadow, needle shadow, glossy head.
+    /// A blue push pin, seen a little from the side: its shadow and the needle's on the
+    /// paper, a wide base, the grip, and a glossy cap.
     static func pin(in context: inout GraphicsContext, at point: CGPoint, radius r: CGFloat) {
+        let dark = Color(red: 0.03, green: 0.11, blue: 0.4)
+        let mid = Color(red: 0.12, green: 0.38, blue: 0.9)
+        let light = Color(red: 0.6, green: 0.78, blue: 1)
+        // Shadows: the pin leans toward the viewer, so its shadow falls down and right.
         var blurred = context
-        blurred.addFilter(.blur(radius: r * 0.25))
+        blurred.addFilter(.blur(radius: r * 0.3))
         var needle = Path()
         needle.move(to: point)
-        needle.addLine(to: CGPoint(x: point.x + r * 1.5, y: point.y + r * 2.0))
-        blurred.stroke(needle, with: .color(.black.opacity(0.35)), lineWidth: r * 0.22)
-        blurred.fill(Path(ellipseIn: CGRect(x: point.x - r + r * 0.6, y: point.y - r + r * 0.9, width: r * 2, height: r * 2)),
+        needle.addLine(to: CGPoint(x: point.x + r * 2.4, y: point.y + r * 2.6))
+        blurred.stroke(needle, with: .color(.black.opacity(0.3)), lineWidth: r * 0.22)
+        blurred.fill(Path(ellipseIn: CGRect(x: point.x + r * 0.5, y: point.y + r * 0.6, width: r * 2.2, height: r * 1.7)),
                      with: .color(.black.opacity(0.4)))
-        // The collar under the head, then the head.
-        let collar = r * 0.78
-        context.fill(Path(ellipseIn: CGRect(x: point.x - collar + r * 0.12, y: point.y - collar + r * 0.18,
-                                            width: collar * 2, height: collar * 2)),
-                     with: .color(Color(red: 0.03, green: 0.12, blue: 0.42)))
-        let head = Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
-        context.fill(head, with: .radialGradient(
-            Gradient(colors: [Color(red: 0.62, green: 0.8, blue: 1), Color(red: 0.13, green: 0.42, blue: 0.95),
-                              Color(red: 0.05, green: 0.2, blue: 0.62)]),
-            center: CGPoint(x: point.x - r * 0.35, y: point.y - r * 0.4), startRadius: 0, endRadius: r * 1.5))
-        context.fill(Path(ellipseIn: CGRect(x: point.x - r * 0.6, y: point.y - r * 0.72, width: r * 0.62, height: r * 0.4)),
-                     with: .color(.white.opacity(0.75)))
-        context.stroke(head, with: .color(Color(red: 0.03, green: 0.12, blue: 0.42).opacity(0.6)), lineWidth: r * 0.06)
+        // Base: a wide flat disc on the paper.
+        let base = CGRect(x: point.x - r, y: point.y - r * 0.55, width: r * 2, height: r * 1.1)
+        context.fill(Path(ellipseIn: base), with: .linearGradient(
+            Gradient(colors: [mid, dark]), startPoint: CGPoint(x: base.minX, y: base.minY), endPoint: CGPoint(x: base.maxX, y: base.maxY)))
+        context.fill(Path(ellipseIn: base.insetBy(dx: r * 0.1, dy: r * 0.1).offsetBy(dx: 0, dy: -r * 0.08)),
+                     with: .color(mid.opacity(0.7)))
+        // Grip: a short cylinder.
+        let gripWidth = r * 1.1, gripTop = point.y - r * 1.05
+        let grip = CGRect(x: point.x - gripWidth / 2, y: gripTop, width: gripWidth, height: r * 0.95)
+        context.fill(Path(grip), with: .linearGradient(
+            Gradient(colors: [dark, mid, light.opacity(0.9), mid, dark]),
+            startPoint: CGPoint(x: grip.minX, y: 0), endPoint: CGPoint(x: grip.maxX, y: 0)))
+        context.fill(Path(ellipseIn: CGRect(x: grip.minX, y: grip.maxY - r * 0.2, width: gripWidth, height: r * 0.4)),
+                     with: .color(dark.opacity(0.9)))
+        // Cap.
+        let cap = CGRect(x: point.x - r * 0.78, y: gripTop - r * 0.42, width: r * 1.56, height: r * 0.84)
+        context.fill(Path(ellipseIn: cap.offsetBy(dx: 0, dy: r * 0.12)), with: .color(dark))
+        context.fill(Path(ellipseIn: cap), with: .radialGradient(
+            Gradient(colors: [light, mid, dark]),
+            center: CGPoint(x: cap.midX - r * 0.25, y: cap.midY - r * 0.15), startRadius: 0, endRadius: r))
+        context.fill(Path(ellipseIn: CGRect(x: cap.minX + r * 0.3, y: cap.minY + r * 0.12, width: r * 0.55, height: r * 0.22)),
+                     with: .color(.white.opacity(0.8)))
     }
 
     // MARK: Film
@@ -494,6 +548,20 @@ enum FramePainter {
         var punch = context
         punch.blendMode = .clear
         punch.fill(holes, with: .color(.black))
+        // Acetate: amber at the edges where light comes through, and a sheen across it.
+        var film = context
+        film.clip(to: Path(rect).subtracting(holes))
+        film.fill(Path(rect), with: .linearGradient(
+            Gradient(stops: [.init(color: Color(red: 0.55, green: 0.28, blue: 0.08).opacity(0.35), location: 0),
+                             .init(color: .clear, location: 0.2),
+                             .init(color: .clear, location: 0.8),
+                             .init(color: Color(red: 0.55, green: 0.28, blue: 0.08).opacity(0.35), location: 1)]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+        film.fill(Path(rect), with: .linearGradient(
+            Gradient(stops: [.init(color: .clear, location: 0.3),
+                             .init(color: .white.opacity(0.1), location: 0.45),
+                             .init(color: .clear, location: 0.6)]),
+            startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
         // Edge printing between the holes and the pictures.
         let font = Font.system(size: max(3, band * 0.24), weight: .semibold, design: .monospaced)
         let ink = Color(red: 1, green: 0.62, blue: 0.22).opacity(0.85)
@@ -583,9 +651,20 @@ enum FramePainter {
         let dialCenter = CGPoint(x: columnX, y: body.minY + body.height * 0.56)
         let dial = Path(ellipseIn: CGRect(x: dialCenter.x - dialRadius, y: dialCenter.y - dialRadius,
                                           width: dialRadius * 2, height: dialRadius * 2))
-        context.fill(dial, with: .radialGradient(Gradient(colors: [Color(white: 0.3), Color(white: 0.1)]),
-                                                 center: CGPoint(x: dialCenter.x - dialRadius * 0.3, y: dialCenter.y - dialRadius * 0.4),
-                                                 startRadius: 0, endRadius: dialRadius * 1.4))
+        // The dial sits in a recess and is brushed metal, catching light round its rim.
+        var dialShadow = context
+        dialShadow.addFilter(.blur(radius: 1.5 * u))
+        dialShadow.fill(dial.applying(CGAffineTransform(translationX: 0, y: 1.2 * u)), with: .color(.black.opacity(0.7)))
+        context.fill(dial, with: .conicGradient(
+            Gradient(colors: [Color(white: 0.32), Color(white: 0.14), Color(white: 0.38), Color(white: 0.12),
+                              Color(white: 0.3), Color(white: 0.15), Color(white: 0.32)]),
+            center: dialCenter))
+        context.fill(dial, with: .radialGradient(Gradient(colors: [.clear, .black.opacity(0.35)]),
+                                                 center: dialCenter, startRadius: dialRadius * 0.5, endRadius: dialRadius))
+        context.stroke(dial, with: .linearGradient(Gradient(colors: [.white.opacity(0.35), .black.opacity(0.4)]),
+                                                   startPoint: CGPoint(x: dialCenter.x, y: dialCenter.y - dialRadius),
+                                                   endPoint: CGPoint(x: dialCenter.x, y: dialCenter.y + dialRadius)),
+                       lineWidth: 0.7 * u)
         for tick in 0..<36 {
             let a = CGFloat(tick) / 36 * 2 * .pi
             var line = Path()
@@ -621,9 +700,17 @@ enum FramePainter {
         for (title, center) in buttons {
             let circle = Path(ellipseIn: CGRect(x: center.x - buttonRadius, y: center.y - buttonRadius,
                                                 width: buttonRadius * 2, height: buttonRadius * 2))
-            context.fill(circle, with: .linearGradient(Gradient(colors: [Color(white: 0.28), Color(white: 0.1)]),
-                                                       startPoint: CGPoint(x: center.x, y: center.y - buttonRadius),
-                                                       endPoint: CGPoint(x: center.x, y: center.y + buttonRadius)))
+            // Raised buttons: a shadow under each, a domed face and a bright top rim.
+            var under = context
+            under.addFilter(.blur(radius: 1 * u))
+            under.fill(circle.applying(CGAffineTransform(translationX: 0, y: 1 * u)), with: .color(.black.opacity(0.75)))
+            context.fill(circle, with: .radialGradient(Gradient(colors: [Color(white: 0.34), Color(white: 0.16), Color(white: 0.08)]),
+                                                       center: CGPoint(x: center.x - buttonRadius * 0.3, y: center.y - buttonRadius * 0.4),
+                                                       startRadius: 0, endRadius: buttonRadius * 1.5))
+            context.stroke(circle, with: .linearGradient(Gradient(colors: [.white.opacity(0.4), .clear]),
+                                                         startPoint: CGPoint(x: center.x, y: center.y - buttonRadius),
+                                                         endPoint: CGPoint(x: center.x, y: center.y + buttonRadius)),
+                           lineWidth: 0.6 * u)
             context.draw(Text(title).font(.system(size: max(3, buttonRadius * 0.9), weight: .bold, design: .rounded))
                 .foregroundColor(label), at: center)
         }
