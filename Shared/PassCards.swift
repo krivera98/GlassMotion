@@ -481,6 +481,7 @@ struct LibraryCardView: View {
     let card: LibraryCard
     var style: PassStyle = .library
     var size: PassSize = .medium
+    var now = Date()
 
     private var rule: Color { style.ink.opacity(0.28) }
     private var dueInk: Color {
@@ -488,7 +489,8 @@ struct LibraryCardView: View {
     }
 
     private func rows(_ count: Int) -> [(date: Date?, text: String, isDue: Bool)] {
-        var rows: [(Date?, String, Bool)] = [(card.dueDate, card.borrower, true)]
+        // The book being read, stamped with when it should be finished; then books finished.
+        var rows: [(Date?, String, Bool)] = [(card.finishDate(now: now), card.progressText(now: now), true)]
         rows += card.history.prefix(count - 1).map { entry -> (Date?, String, Bool) in (entry.date, entry.text, false) }
         while rows.count < count { rows.append((nil, "", false)) }
         return rows.map { (date: $0.0, text: $0.1, isDue: $0.2) }
@@ -501,7 +503,7 @@ struct LibraryCardView: View {
         switch size {
         case .small: small
         case .medium: lined(rowCount: 4, rowHeight: 19, dateWidth: 96, handSize: 12)
-        case .large: lined(rowCount: 10, rowHeight: 26, dateWidth: 104, handSize: 14)
+        case .large: lined(rowCount: 9, rowHeight: 26, dateWidth: 104, handSize: 14)
         }
     }
 
@@ -527,7 +529,7 @@ struct LibraryCardView: View {
                     .overlay(alignment: .bottom) { Rectangle().fill(style.accent).frame(height: 1) }
                     .printed(dark: dark)
                 Spacer(minLength: 0)
-                Text(card.dueDate.formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
+                Text(card.finishDate(now: now).formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
                     .font(.custom("Courier-Bold", size: 15))
                     .foregroundStyle(dueInk.opacity(0.85))
                     .padding(.horizontal, 5)
@@ -539,8 +541,8 @@ struct LibraryCardView: View {
                     .rotationEffect(.degrees(-4))
                     .frame(maxWidth: .infinity)
                 Spacer(minLength: 0)
-                Text(card.borrower)
-                    .font(style.handFont.font(13))
+                Text(card.progressText(now: now))
+                    .font(style.handFont.font(12))
                     .foregroundStyle(handInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
@@ -564,12 +566,15 @@ struct LibraryCardView: View {
             VStack(alignment: .leading, spacing: 0) {
                 typedLine(label: "TITLE", value: bookTitle)
                 typedLine(label: "AUTHOR", value: card.author)
-                    .padding(.bottom, 6)
+                if self.size == .large {
+                    typedLine(label: "READER", value: card.borrower)
+                }
+                Spacer().frame(height: 6)
                 // The table.
                 HStack(spacing: 0) {
                     Text("DUE DATE").frame(width: dateWidth)
                     Rectangle().fill(style.accent).frame(width: 1)
-                    Text("BORROWER'S NAME").frame(maxWidth: .infinity)
+                    Text("READING RECORD").frame(maxWidth: .infinity)
                 }
                 .font(style.textFont.font(7.5, bold: true)).kerning(1)
                 .foregroundStyle(style.accent)
@@ -667,8 +672,9 @@ struct BoardingPassCard: View {
         static func of(_ size: PassSize) -> Live {
             switch size {
             case .small:
-                Live(routeStart: CGPoint(x: 22, y: 78), routeEnd: CGPoint(x: 136, y: 78),
-                     countdownOrigin: CGPoint(x: 12, y: 129), countdownWidth: 134, countdownSize: 13)
+                // Tucked in a passport: no countdown text, the plane is the countdown.
+                Live(routeStart: CGPoint(x: 26, y: 69), routeEnd: CGPoint(x: 132, y: 69),
+                     countdownOrigin: .zero, countdownWidth: 0, countdownSize: 0)
             case .medium:
                 Live(routeStart: CGPoint(x: 92, y: 66), routeEnd: CGPoint(x: 176, y: 66),
                      countdownOrigin: CGPoint(x: stubX + 12, y: 84),
@@ -681,6 +687,9 @@ struct BoardingPassCard: View {
     }
 
     private var live: Live { .of(size) }
+    private var travelClass: String {
+        style.textFont.allowsCapitals ? pass.travelClass.uppercased() : pass.travelClass
+    }
     private var dark: Bool { style.palette.isDark }
     private var airline: String { style.textFont.allowsCapitals ? pass.airline.uppercased() : pass.airline }
 
@@ -748,36 +757,39 @@ struct BoardingPassCard: View {
         }
     }
 
-    // MARK: Small: route and countdown, gate and seat.
+    // MARK: Small: tucked into a passport, only its top showing; the plane is the countdown.
+
+    /// Where the pass and the passport sit on the small layout.
+    static let passportPass = CGRect(x: 10, y: 4, width: 138, height: 130)
+    static let passport = CGRect(x: 3, y: 80, width: 152, height: 214)
 
     private var small: some View {
         let size = PassSize.small.size
-        let stubY: CGFloat = 108
-        let shape = TicketShape(notchY: stubY, notchRadius: 7, cornerRadius: 10)
+        let sheet = Self.passportPass
+        let shape = RoundedRectangle(cornerRadius: 8)
         return ZStack(alignment: .topLeading) {
-            PassSurface(shape: shape, style: style)
-            band(shape, height: 24, titleSize: 7.5, width: size.width, showAirline: false)
-            HStack(alignment: .top) {
-                airport(code: pass.from, city: pass.fromCity, alignment: .leading, size: 24)
-                Spacer(minLength: 4)
-                airport(code: pass.to, city: pass.toCity, alignment: .trailing, size: 24)
+            // The pass.
+            ZStack(alignment: .topLeading) {
+                PassSurface(shape: shape, style: style)
+                band(shape, height: 22, titleSize: 7, width: sheet.width, showAirline: false)
+                HStack(alignment: .top) {
+                    airport(code: pass.from, city: pass.fromCity, alignment: .leading, size: 22)
+                    Spacer(minLength: 4)
+                    airport(code: pass.to, city: pass.toCity, alignment: .trailing, size: 22)
+                }
+                .frame(width: sheet.width - 20)
+                .offset(x: 10, y: 25)
             }
-            .frame(width: size.width - 24)
-            .offset(x: 12, y: 28)
+            .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
+            .paperLight("pass-flight-passport", size: sheet.size)
+            .offset(x: sheet.minX, y: sheet.minY)
             route(dot: 4)
-            HStack(alignment: .top, spacing: 0) {
-                FieldLabel(title: "FLIGHT", value: pass.flight, style: style, valueSize: 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                FieldLabel(title: "GATE", value: pass.gate, style: style, valueSize: 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                FieldLabel(title: "SEAT", value: pass.seat, style: style, valueSize: 9)
-            }
-            .frame(width: size.width - 24)
-            .offset(x: 12, y: 85)
-            countdown(label: 5.5)
+            // The passport over it, running off the bottom.
+            PaperLight(name: "passport", size: Self.passport.size, pad: 14)
+                .offset(x: Self.passport.minX, y: Self.passport.minY)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .paperLight("pass-flight-small", size: size)
+        .clipped()
     }
 
     // MARK: Large: everything, the stub along the bottom.
@@ -828,7 +840,7 @@ struct BoardingPassCard: View {
                                value: pass.departure.addingTimeInterval(-15 * 60).formatted(date: .omitted, time: .shortened),
                                style: style, valueSize: 13)
                         .frame(width: fieldWidth * 2, alignment: .leading)
-                    FieldLabel(title: "CLASS", value: "ECONOMY", style: style, valueSize: 13)
+                    FieldLabel(title: "CLASS", value: travelClass, style: style, valueSize: 13)
                 }
             }
             .frame(width: size.width - 32, alignment: .leading)
@@ -913,7 +925,7 @@ struct BoardingPassCard: View {
 
             // Stub.
             HStack(spacing: 10) {
-                FieldLabel(title: "FLIGHT", value: pass.flight, style: style, valueSize: 10)
+                FieldLabel(title: "CLASS", value: travelClass, style: style, valueSize: 10)
                 FieldLabel(title: "SEAT", value: pass.seat, style: style, valueSize: 10)
             }
             .frame(width: PassLayout.size.width - Self.stubX - 24, alignment: .leading)

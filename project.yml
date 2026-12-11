@@ -44,6 +44,14 @@ targets:
           - HomemadeApple-Regular.ttf
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
         NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
+        NSCameraUsageDescription: GlassMotion reads the barcode on your boarding pass to fill in your flight. Nothing leaves your phone.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Boarding Pass
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.apple.pkpass
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     entitlements:

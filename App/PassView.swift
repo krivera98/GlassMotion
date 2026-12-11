@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 import WidgetKit
 
 /// The Pass tab: a movie ticket from your last logged film, a library card for what you're
@@ -47,6 +48,7 @@ struct PassView: View {
             .navigationTitle("Pass")
             .refreshable { await refreshFeeds() }
             .task { await refreshFeeds() }
+            .onReceive(NotificationCenter.default.publisher(for: .passesChanged)) { _ in passes = PassStore.load() }
             .sheet(item: $editing) { kind in
                 NavigationStack {
                     switch kind {
@@ -133,9 +135,10 @@ struct PassView: View {
         case .movie:
             passes.movie.letterboxdUser.isEmpty ? "Type in a film, or connect Letterboxd" : "From Letterboxd · \(passes.movie.letterboxdUser)"
         case .library:
-            passes.library.goodreadsUser.isEmpty ? "Type in a book, or connect Goodreads" : "From Goodreads"
+            passes.library.fableReading.isEmpty ? "Your reading record · type in a book, or connect Fable" : "From Fable · \(passes.library.progressText())"
         case .flight:
-            passes.flight.flight.isEmpty ? "Find your next flight in Calendar, or type it in" : "Flight \(passes.flight.flight)"
+            passes.flight.flight.isEmpty ? "Import your boarding pass, or find your flight in Calendar"
+                : ["Flight \(passes.flight.flight)", passes.flight.travelClass].filter { !$0.isEmpty }.joined(separator: " · ")
         }
     }
 
@@ -158,12 +161,9 @@ struct PassView: View {
             PassStore.savePoster(found.1)
             changed = true
         }
-        if !passes.library.goodreadsUser.isEmpty,
-           let card = try? await PassFeeds.goodreads(passes.library.goodreadsUser, borrower: passes.library.borrower),
-           card.title != passes.library.title || card.history != passes.library.history {
-            var updated = card
-            if card.title == passes.library.title { updated.dueDate = passes.library.dueDate }
-            passes.library = updated
+        if !passes.library.fableReading.isEmpty || !passes.library.fableFinished.isEmpty,
+           let card = try? await PassFeeds.fable(passes.library), card != passes.library {
+            passes.library = card
             changed = true
         }
         if changed { save() }
@@ -271,16 +271,20 @@ struct LibraryEditor: View {
     @State var card: LibraryCard
     let onSave: (LibraryCard) -> Void
 
-    @State private var profile = ""
     @State private var loading = false
     @State private var message: String?
 
     var body: some View {
         Form {
             Section {
-                TextField("Goodreads profile link or user number", text: $profile)
+                TextField("Currently Reading list link", text: $card.fableReading)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                TextField("Finished list link (optional)", text: $card.fableFinished)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
                 Button {
                     Task { await load() }
                 } label: {
@@ -289,50 +293,93 @@ struct LibraryEditor: View {
                         if loading { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(profile.isEmpty || loading)
+                .disabled((card.fableReading.isEmpty && card.fableFinished.isEmpty) || loading)
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             } header: {
-                Text("From Goodreads")
+                Text("From Fable")
             } footer: {
-                Text("Uses your public Currently Reading and Read shelves. Fable doesn't share reading lists outside its app, so for Fable books type them in below.")
+                Text("In Fable, open a list, set who can see it to Everyone, then Share and copy the link. Fable has no official way for other apps to read lists, so this uses the one its website uses and may stop working if Fable changes it. Fable doesn't share page progress publicly, so log your page below.")
             }
 
-            Section("Card") {
+            Section {
                 TextField("Title", text: $card.title)
                 TextField("Author", text: $card.author)
-                TextField("Borrower's name (you)", text: $card.borrower)
-                DatePicker("Due date", selection: $card.dueDate, displayedComponents: .date)
+                Stepper(value: $card.pagesRead, in: 0...max(card.totalPages, card.pagesRead, 5000), step: 1) {
+                    HStack {
+                        Text("Page")
+                        Spacer()
+                        TextField("0", value: $card.pagesRead, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 70)
+                    }
+                }
+                HStack {
+                    Text("Pages in the book")
+                    Spacer()
+                    TextField("0", value: $card.totalPages, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 70)
+                }
+                DatePicker("Started", selection: $card.started, displayedComponents: .date)
+                Button("Log Today's Page") {
+                    card.logProgress()
+                    message = "Logged page \(card.pagesRead)."
+                }
+                .disabled(card.pagesRead == 0)
+            } header: {
+                Text("Reading now")
+            } footer: {
+                Text(estimate)
+            }
+
+            Section {
+                DatePicker("Goal", selection: $card.dueDate, displayedComponents: .date)
+                TextField("Reader's name (you)", text: $card.borrower)
+            } footer: {
+                Text("The goal is used as the due date until there's a reading pace to go by.")
             }
 
             Section {
                 ForEach($card.history) { $entry in
                     VStack(alignment: .leading) {
                         TextField("Book", text: $entry.text)
-                        DatePicker("Read", selection: $entry.date, displayedComponents: .date)
+                        DatePicker("Finished", selection: $entry.date, displayedComponents: .date)
                     }
                 }
                 .onDelete { card.history.remove(atOffsets: $0) }
-                if card.history.count < 3 {
-                    Button("Add a Book") { card.history.append(LibraryCard.Entry()) }
+                Button("Add a Finished Book") { card.history.insert(LibraryCard.Entry(), at: 0) }
+                if !card.title.isEmpty {
+                    Button("I Finished \(card.title)") {
+                        card.startBook(title: "", author: "", pages: 0)
+                    }
                 }
             } header: {
-                Text("Read before")
+                Text("Finished")
             } footer: {
-                Text("Up to three, stamped in the rows under yours.")
+                Text("Stamped in the rows under the book you're reading, newest first.")
             }
         }
         .navigationTitle("Library Card")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(EditorButtons { onSave(card) })
-        .onAppear { profile = card.goodreadsUser }
+    }
+
+    private var estimate: String {
+        let date = card.finishDate().formatted(date: .abbreviated, time: .omitted)
+        if let pace = card.pace, card.totalPages > card.pagesRead {
+            return "At about \(Int(pace.rounded())) pages a day you'll finish around \(date). Log your page every day or two to keep the estimate close."
+        }
+        return "Due \(date). Log your page on a couple of days and the due date becomes an estimate from your pace."
     }
 
     private func load() async {
         loading = true
         defer { loading = false }
         do {
-            card = try await PassFeeds.goodreads(profile, borrower: card.borrower)
-            message = "Found \(card.title)."
+            card = try await PassFeeds.fable(card)
+            message = card.title.isEmpty ? "Got your finished books." : "Reading \(card.title)."
         } catch {
             message = error.localizedDescription
         }
@@ -345,21 +392,34 @@ struct FlightEditor: View {
 
     @State private var loading = false
     @State private var message: String?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var pickingPhoto = false
+    @State private var pickingFile = false
+    @State private var scanning = false
 
     var body: some View {
         Form {
             Section {
-                Button {
-                    Task { await find() }
+                Menu {
+                    Button { pickingPhoto = true } label: { Label("Screenshot or Photo", systemImage: "photo") }
+                    Button { pickingFile = true } label: { Label("Wallet Pass or PDF", systemImage: "doc") }
+                    if BoardingPassScanner.isAvailable {
+                        Button { scanning = true } label: { Label("Scan the Barcode", systemImage: "barcode.viewfinder") }
+                    }
                 } label: {
                     HStack {
-                        Label("Find My Next Flight", systemImage: "calendar")
+                        Label("Import My Boarding Pass", systemImage: "airplane.departure")
                         if loading { Spacer(); ProgressView() }
                     }
                 }
+                Button {
+                    Task { await find() }
+                } label: {
+                    Label("Find My Next Flight in Calendar", systemImage: "calendar")
+                }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             } footer: {
-                Text("Looks in your calendar for an event like \"Flight to Austin (AA 1234)\", the kind airline emails and Gmail add. Check the details below; anything missing you can type in.")
+                Text("Import reads your real boarding pass: a screenshot from the airline's app, the Wallet pass (in Wallet, tap ··· > Share Pass, then Save to Files), the PDF from the airline's email, or the barcode itself. The barcode holds your name, flight, route, seat, class and booking code, but not the time or gate, so those come from the printed text when they're on it. You can also share a Wallet pass file straight to GlassMotion.")
             }
 
             Section("Flight") {
@@ -369,6 +429,17 @@ struct FlightEditor: View {
                 DatePicker("Departs", selection: $pass.departure)
                 TextField("Gate", text: $pass.gate).textInputAutocapitalization(.characters)
                 TextField("Seat", text: $pass.seat).textInputAutocapitalization(.characters)
+                Picker("Class", selection: $pass.travelClass) {
+                    Text("None").tag("")
+                    ForEach(["Economy", "Premium Economy", "Business", "First"], id: \.self) { Text($0).tag($0) }
+                    if !["", "Economy", "Premium Economy", "Business", "First"].contains(pass.travelClass) {
+                        Text(pass.travelClass).tag(pass.travelClass)
+                    }
+                }
+                TextField("Boarding group", text: $pass.group).textInputAutocapitalization(.characters)
+                TextField("Confirmation code", text: $pass.confirmation)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
             }
             Section("Route") {
                 TextField("From (airport code)", text: $pass.from).textInputAutocapitalization(.characters)
@@ -385,6 +456,53 @@ struct FlightEditor: View {
         .navigationTitle("Boarding Pass")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(EditorButtons { onSave(pass) })
+        .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                await importing {
+                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                        throw BoardingPassImport.ImportError.unreadable
+                    }
+                    return BoardingPassImport.combine(try await BoardingPassImport.read(image: image))
+                }
+                photoItem = nil
+            }
+        }
+        .fileImporter(isPresented: $pickingFile,
+                      allowedContentTypes: [UTType("com.apple.pkpass") ?? .data, .pdf, .image]) { result in
+            guard case .success(let url) = result else { return }
+            Task { await importing { try await BoardingPassImport.read(file: url) } }
+        }
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                BoardingPassScanner { found in
+                    scanning = false
+                    Task { await importing { found } }
+                }
+                .ignoresSafeArea()
+                .navigationTitle("Scan the Barcode")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } } }
+            }
+        }
+    }
+
+    private func importing(_ read: () async throws -> BoardingPassImport.Found) async {
+        loading = true
+        defer { loading = false }
+        do {
+            let found = try await read()
+            pass = found.apply(to: pass)
+            var missing: [String] = []
+            if found.departure == nil && found.boarding == nil { missing.append("departure time") }
+            if found.gate == nil { missing.append("gate") }
+            let flight = pass.flight.isEmpty ? "your flight" : pass.flight
+            message = missing.isEmpty ? "Imported \(flight)."
+                : "Imported \(flight). Check the \(missing.joined(separator: " and ")) below; the pass didn't show \(missing.count == 1 ? "it" : "them")."
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func find() async {
@@ -394,6 +512,9 @@ struct FlightEditor: View {
             let found = try await PassFeeds.nextFlight(passenger: pass.passenger)
             var updated = found
             if updated.airline.isEmpty { updated.airline = pass.airline }
+            updated.travelClass = pass.travelClass
+            updated.confirmation = pass.confirmation
+            updated.group = pass.group
             pass = updated
             message = "Found \(found.flight.isEmpty ? "a flight" : found.flight) on \(found.departure.formatted(date: .abbreviated, time: .shortened))."
         } catch {

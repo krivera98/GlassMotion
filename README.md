@@ -94,13 +94,19 @@ tab previews whichever size you pick.
 - **Movie Ticket**: your last film logged on Letterboxd (from your profile's public RSS
   feed), with its poster, rating, a ticket number and a QR code to the review. Or type a
   film in.
-- **Library Card**: what you're reading, from your public Goodreads shelves, with your last
-  reads stamped below. Fable doesn't share reading lists outside its app, so Fable books
-  are typed in.
-- **Boarding Pass**: your next flight, found in your calendar (events like "Flight to
-  Austin (AA 1234)", which airline emails and Gmail add), or typed in. The plane moves
-  along the route from when the countdown starts until departure; the widget moves it
-  every 15 minutes and the countdown runs live.
+- **Library Card**: a reading record. The top line is the book you're reading now, its due
+  date is when you'll finish at your own pace (worked out from the pages you log), and the
+  books you've finished are stamped below. Books come from your public Fable lists
+  (Currently Reading and Finished, shared with Everyone): Fable has no official API, so
+  this uses the same unofficial endpoint its website uses and may break if Fable changes
+  it. Fable doesn't publish page progress, so you log your page in the app.
+- **Boarding Pass**: filled from your actual boarding pass. Import a screenshot from the
+  airline app, the Wallet pass file, the PDF from the airline's email, or scan the
+  barcode with the camera. The barcode (IATA BCBP) gives your name, flight, route, seat,
+  class and booking code; the time and gate come from the printed text when shown. Or
+  find the flight in your calendar, or type it in. The plane moves along the route from
+  when the countdown starts until departure. On the small widget the pass sits tucked in
+  a passport with only its top showing, and the plane is the countdown.
 
 Each pass has a **Style** button (the palette icon): pick a color palette or your own
 accent color, and mix fonts for titles, text and handwriting. Besides iOS's own fonts it
@@ -169,7 +175,8 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `App/FrameGallery.swift` | Frame previews in the Media tab |
 | `Shared/PassStore.swift` | Saved passes, QR codes and barcodes |
 | `Shared/PassCards.swift` | Movie ticket, library card and boarding pass designs |
-| `App/PassFeeds.swift` | Letterboxd and Goodreads feeds, flight from Calendar |
+| `App/PassFeeds.swift` | Letterboxd and Fable feeds, flight from Calendar |
+| `App/BoardingPassImport.swift` | Boarding pass import: barcode, Wallet pass, screenshot, PDF, camera |
 | `App/PassView.swift` | Pass tab and its editors |
 | `Widget/PassWidget.swift` | Pass widget |
 

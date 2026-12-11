@@ -122,42 +122,154 @@ enum PassFeeds {
         return UIImage(data: data)
     }
 
-    // MARK: Goodreads
+    // MARK: Fable
 
-    /// The book being read now and the last few read, from a Goodreads profile's public
-    /// RSS feeds. Accepts the numeric user id or a profile link.
-    static func goodreads(_ input: String, borrower: String) async throws -> LibraryCard {
-        var id = input
-        if let range = input.range(of: #"/(user/show|review/list)/(\d+)"#, options: .regularExpression) {
-            id = String(input[range])
-        }
-        id = id.filter(\.isNumber)
-        guard !id.isEmpty else { throw PassFeedError.badName }
+    struct FableBook: Equatable {
+        var title = ""
+        var author = ""
+        var pages = 0
+        var currentPage: Int?
+        var added: Date?
+    }
 
-        func shelf(_ name: String) async throws -> [[String: String]] {
-            guard let url = URL(string: "https://www.goodreads.com/review/list_rss/\(id)?shelf=\(name)") else { return [] }
-            return RSSItems.parse(try await fetch(url))
-        }
-        let reading = try await shelf("currently-reading")
-        let read = try await shelf("read")
-        guard let current = reading.first ?? read.first else {
-            throw PassFeedError.nothingFound("any books on that profile (is it public?)")
-        }
-        var card = LibraryCard()
-        card.goodreadsUser = id
-        card.borrower = borrower
-        card.title = current["title"] ?? ""
-        card.author = current["author_name"] ?? ""
-        let started = rfc822(current["user_date_added"]) ?? .now
-        card.dueDate = Calendar.current.date(byAdding: .day, value: 21, to: max(started, .now.addingTimeInterval(-20 * 86400))) ?? .now
-        card.history = read
-            .filter { $0["title"] != current["title"] }
-            .prefix(3)
-            .map { item in
-                LibraryCard.Entry(date: rfc822(item["user_read_at"]) ?? rfc822(item["user_date_added"]) ?? .now,
-                                  text: item["title"] ?? "")
+    private static let uuidPattern = #"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"#
+
+    private static func uuids(in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: uuidPattern) else { return [] }
+        var found: [String] = []
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let range = Range(match.range, in: text), !found.contains(String(text[range]).lowercased()) {
+                found.append(String(text[range]).lowercased())
             }
-        return card
+        }
+        return found
+    }
+
+    /// The user and list ids behind a Fable list link: from the link itself when it holds
+    /// both, otherwise from the list's web page.
+    static func fableIDs(_ link: String) async throws -> (user: String, list: String) {
+        let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inLink = uuids(in: trimmed)
+        if inLink.count >= 2 { return (inLink[0], inLink[1]) }
+        guard let url = URL(string: trimmed.hasPrefix("http") ? trimmed : "https://" + trimmed) else {
+            throw PassFeedError.badName
+        }
+        let html = String(decoding: try await fetch(url), as: UTF8.self)
+        func after(_ key: String) -> String? {
+            html.range(of: key + #"/?"# + uuidPattern, options: .regularExpression)
+                .map { uuids(in: String(html[$0])).first ?? "" }
+        }
+        guard let user = after("users") ?? after("user_id\\?\":\\?\"") else {
+            throw PassFeedError.nothingFound("that Fable list (is it shared with Everyone?)")
+        }
+        guard let list = inLink.first ?? after("book_lists") ?? after("list_id\\?\":\\?\"") else {
+            throw PassFeedError.nothingFound("that Fable list (is it shared with Everyone?)")
+        }
+        return (user, list)
+    }
+
+    /// The books on a public Fable list. Fable has no official API: this reads the same
+    /// endpoint its website uses, so it can stop working if Fable changes it.
+    static func fableList(_ link: String) async throws -> [FableBook] {
+        let ids = try await fableIDs(link)
+        var books: [FableBook] = []
+        var next = URL(string: "https://api.fable.co/api/v2/users/\(ids.user)/book_lists/\(ids.list)/books?limit=100&offset=0")
+        var pages = 0
+        while let url = next, pages < 5 {
+            pages += 1
+            var request = URLRequest(url: url)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("https://fable.co", forHTTPHeaderField: "Origin")
+            request.setValue("https://fable.co/", forHTTPHeaderField: "Referer")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw PassFeedError.nothingFound("that Fable list (is it shared with Everyone?)")
+            }
+            let json = try JSONSerialization.jsonObject(with: data)
+            let entries: [[String: Any]]
+            if let list = json as? [[String: Any]] {
+                entries = list
+                next = nil
+            } else if let page = json as? [String: Any] {
+                entries = page["results"] as? [[String: Any]] ?? []
+                next = (page["next"] as? String).flatMap(URL.init(string:))
+            } else {
+                entries = []
+                next = nil
+            }
+            for entry in entries {
+                let book = entry["book"] as? [String: Any] ?? entry
+                var found = FableBook()
+                found.title = book["title"] as? String ?? ""
+                if let authors = book["authors"] as? [Any] {
+                    found.author = authors.compactMap { ($0 as? [String: Any])?["name"] as? String ?? $0 as? String }
+                        .joined(separator: ", ")
+                }
+                found.pages = number(book["page_count"]) ?? number(entry["page_count"]) ?? 0
+                found.currentPage = number(entry["current_page"]) ?? number(book["current_page"])
+                if found.currentPage == nil, found.pages > 0,
+                   let progress = double(entry["reading_progress"]) ?? double(book["reading_progress"]) {
+                    // A fraction (0.42) or a percent (42).
+                    let fraction = progress > 1 ? progress / 100 : progress
+                    found.currentPage = Int((fraction * Double(found.pages)).rounded())
+                }
+                found.added = (entry["created_at"] as? String ?? entry["added_at"] as? String).flatMap(isoDate)
+                if !found.title.isEmpty { books.append(found) }
+            }
+        }
+        return books
+    }
+
+    private static func number(_ value: Any?) -> Int? {
+        if let value = value as? Int { return value }
+        if let value = value as? Double { return Int(value) }
+        if let value = value as? String { return Int(value) }
+        return nil
+    }
+
+    private static func double(_ value: Any?) -> Double? {
+        if let value = value as? Double { return value }
+        if let value = value as? Int { return Double(value) }
+        if let value = value as? String { return Double(value) }
+        return nil
+    }
+
+    private static func isoDate(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: text) ?? day(text)
+    }
+
+    /// Brings the card up to date from the reader's Fable lists: a new book on Currently
+    /// Reading starts a new record, and finished books fill the history.
+    static func fable(_ card: LibraryCard) async throws -> LibraryCard {
+        var updated = card
+        if !card.fableReading.isEmpty {
+            let reading = try await fableList(card.fableReading)
+            guard let current = reading.first else {
+                throw PassFeedError.nothingFound("a book on your Currently Reading list")
+            }
+            if current.title != card.title {
+                updated.startBook(title: current.title, author: current.author, pages: current.pages,
+                                  now: current.added ?? .now)
+            } else if updated.totalPages == 0 {
+                updated.totalPages = current.pages
+            }
+            if let page = current.currentPage, page != updated.pagesRead {
+                updated.pagesRead = page
+                updated.logProgress()
+            }
+        }
+        if !card.fableFinished.isEmpty {
+            let finished = try await fableList(card.fableFinished)
+            let known = Dictionary(card.history.map { ($0.text, $0.date) }, uniquingKeysWith: { a, _ in a })
+            updated.history = finished.filter { $0.title != updated.title }.prefix(12).map { book in
+                LibraryCard.Entry(date: known[book.title] ?? book.added ?? .now, text: book.title)
+            }
+        }
+        return updated
     }
 
     // MARK: Calendar

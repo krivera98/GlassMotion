@@ -25,6 +25,8 @@ struct MovieTicket: Codable, Equatable {
 }
 
 /// The book being read, and the ones before it, for the library card.
+/// A reading record: the book being read now, how far along it is and when it should be
+/// finished, and the books finished before it.
 struct LibraryCard: Codable, Equatable {
     struct Entry: Codable, Equatable, Identifiable {
         var id = UUID()
@@ -32,17 +34,115 @@ struct LibraryCard: Codable, Equatable {
         var text = ""
     }
 
+    /// A page reached on a day, to work out how fast the book is going.
+    struct ProgressPoint: Codable, Equatable {
+        var date = Date()
+        var page = 0
+    }
+
     var title = ""
     var author = ""
+    /// The reader's name.
     var borrower = ""
+    /// The reader's own goal for finishing, used until there is a reading pace to go by.
     var dueDate = Calendar.current.date(byAdding: .day, value: 21, to: .now) ?? .now
-    /// Earlier reads: when, and which book.
+    /// Books finished, newest first.
     var history: [Entry] = []
-    /// Goodreads user id, when it comes from there.
     var goodreadsUser = ""
+    var pagesRead = 0
+    var totalPages = 0
+    var started = Date()
+    var progressLog: [ProgressPoint] = []
+    /// Share links of the reader's public Fable lists.
+    var fableReading = ""
+    var fableFinished = ""
+
+    init() {}
+
+    /// Pages a day: from the pages logged over time, or since starting the book.
+    var pace: Double? {
+        let points = progressLog.sorted { $0.date < $1.date }
+        if let first = points.first, let last = points.last, last.page > first.page {
+            let days = last.date.timeIntervalSince(first.date) / 86400
+            if days >= 0.75 { return Double(last.page - first.page) / days }
+        }
+        let days = Date.now.timeIntervalSince(started) / 86400
+        if pagesRead > 0, days >= 1 { return Double(pagesRead) / days }
+        return nil
+    }
+
+    /// When the book should be finished at the current pace, or the reader's goal.
+    func finishDate(now: Date = .now) -> Date {
+        if let pace, pace > 0, totalPages > pagesRead {
+            return now.addingTimeInterval(Double(totalPages - pagesRead) / pace * 86400)
+        }
+        return dueDate
+    }
+
+    func daysLeft(now: Date = .now) -> Int {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                           to: calendar.startOfDay(for: finishDate(now: now))).day ?? 0
+        return max(0, days)
+    }
+
+    var percent: Int? {
+        totalPages > 0 ? min(100, Int((Double(pagesRead) / Double(totalPages) * 100).rounded())) : nil
+    }
+
+    /// "p. 212 of 480 · 9 days left"
+    func progressText(now: Date = .now) -> String {
+        var parts: [String] = []
+        if totalPages > 0 { parts.append("p. \(pagesRead) of \(totalPages)") }
+        let days = daysLeft(now: now)
+        parts.append(days == 0 ? "finish today" : days == 1 ? "1 day left" : "\(days) days left")
+        return parts.joined(separator: " · ")
+    }
+
+    /// Saves where the reader is now, for the pace.
+    mutating func logProgress(on date: Date = .now) {
+        let calendar = Calendar.current
+        progressLog.removeAll { calendar.isDate($0.date, inSameDayAs: date) }
+        progressLog.append(ProgressPoint(date: date, page: pagesRead))
+        progressLog = Array(progressLog.sorted { $0.date < $1.date }.suffix(30))
+    }
+
+    /// A new book: the one being read goes to the finished list.
+    mutating func startBook(title newTitle: String, author newAuthor: String, pages: Int, now: Date = .now) {
+        if !title.isEmpty, !history.contains(where: { $0.text == title }) {
+            history.insert(Entry(date: now, text: title), at: 0)
+        }
+        title = newTitle
+        author = newAuthor
+        totalPages = pages
+        pagesRead = 0
+        started = now
+        progressLog = []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case title, author, borrower, dueDate, history, goodreadsUser, pagesRead, totalPages, started, progressLog,
+             fableReading, fableFinished
+    }
+
+    // Cards saved by older versions lack the newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
+        borrower = try c.decodeIfPresent(String.self, forKey: .borrower) ?? ""
+        dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate) ?? dueDate
+        history = try c.decodeIfPresent([Entry].self, forKey: .history) ?? []
+        goodreadsUser = try c.decodeIfPresent(String.self, forKey: .goodreadsUser) ?? ""
+        pagesRead = try c.decodeIfPresent(Int.self, forKey: .pagesRead) ?? 0
+        totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 0
+        started = try c.decodeIfPresent(Date.self, forKey: .started) ?? .now
+        progressLog = try c.decodeIfPresent([ProgressPoint].self, forKey: .progressLog) ?? []
+        fableReading = try c.decodeIfPresent(String.self, forKey: .fableReading) ?? ""
+        fableFinished = try c.decodeIfPresent(String.self, forKey: .fableFinished) ?? ""
+    }
 }
 
-/// The next flight, for the boarding pass.
 struct BoardingPass: Codable, Equatable {
     var passenger = ""
     var airline = ""
@@ -55,9 +155,11 @@ struct BoardingPass: Codable, Equatable {
     var gate = ""
     var seat = ""
     var group = ""
-    /// When the countdown started: the plane leaves the origin then and lands on the
-    /// destination at departure.
+    var travelClass = ""
+    var confirmation = ""
     var countdownStart = Date()
+
+    init() {}
 
     var boarding: Date { departure.addingTimeInterval(-40 * 60) }
 
@@ -65,6 +167,31 @@ struct BoardingPass: Codable, Equatable {
         let total = departure.timeIntervalSince(countdownStart)
         guard total > 0 else { return 1 }
         return min(1, max(0, date.timeIntervalSince(countdownStart) / total))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case passenger, airline, flight, from, fromCity, to, toCity, departure, gate, seat, group, travelClass,
+             confirmation, countdownStart
+    }
+
+    // Passes saved by older versions lack the newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) throws -> String { try c.decodeIfPresent(String.self, forKey: key) ?? "" }
+        passenger = try text(.passenger)
+        airline = try text(.airline)
+        flight = try text(.flight)
+        from = try text(.from)
+        fromCity = try text(.fromCity)
+        to = try text(.to)
+        toCity = try text(.toCity)
+        departure = try c.decodeIfPresent(Date.self, forKey: .departure) ?? departure
+        gate = try text(.gate)
+        seat = try text(.seat)
+        group = try text(.group)
+        travelClass = try text(.travelClass)
+        confirmation = try text(.confirmation)
+        countdownStart = try c.decodeIfPresent(Date.self, forKey: .countdownStart) ?? .now
     }
 }
 

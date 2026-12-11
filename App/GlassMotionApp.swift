@@ -1,17 +1,40 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct GlassMotionApp: App {
+    @State private var tab = 0
+
     var body: some Scene {
         WindowGroup {
-            TabView {
+            TabView(selection: $tab) {
                 ContentView()
                     .tabItem { Label("Media", systemImage: "photo.stack") }
+                    .tag(0)
                 SkyView()
                     .tabItem { Label("Sky", systemImage: "sparkles") }
+                    .tag(1)
                 PassView()
                     .tabItem { Label("Pass", systemImage: "ticket") }
+                    .tag(2)
+            }
+            // A Wallet boarding pass shared to GlassMotion (Files or Mail > Share > GlassMotion).
+            .onOpenURL { url in
+                guard url.isFileURL else { return }
+                Task {
+                    guard let found = try? await BoardingPassImport.read(file: url) else { return }
+                    var passes = PassStore.load()
+                    passes.flight = found.apply(to: passes.flight)
+                    PassStore.save(passes)
+                    WidgetCenter.shared.reloadTimelines(ofKind: "PassWidget")
+                    NotificationCenter.default.post(name: .passesChanged, object: nil)
+                    tab = 2
+                }
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let passesChanged = Notification.Name("GlassMotion.passesChanged")
 }

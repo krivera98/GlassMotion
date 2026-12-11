@@ -124,14 +124,17 @@ struct PassWidgetView: View {
                 if entry.kind == .flight {
                     PassPlane(style: entry.flightStyle)
                         .position(live.planePoint(progress: entry.flight.progress(at: entry.date)))
-                    PassCountdown(departure: entry.flight.departure, now: entry.date, style: entry.flightStyle,
-                                  width: live.countdownWidth, fontSize: live.countdownSize)
-                        .offset(x: live.countdownOrigin.x, y: live.countdownOrigin.y)
+                    if entry.size != .small {
+                        PassCountdown(departure: entry.flight.departure, now: entry.date, style: entry.flightStyle,
+                                      width: live.countdownWidth, fontSize: live.countdownSize)
+                            .offset(x: live.countdownOrigin.x, y: live.countdownOrigin.y)
+                    }
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
-        .padding(8)
+        // The passport runs off the bottom of the small widget, so that one fills it.
+        .padding(entry.kind == .flight && entry.size == .small ? 0 : 8)
         .containerBackground(for: .widget) { entry.backdrop.view }
     }
 }
