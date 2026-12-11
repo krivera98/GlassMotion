@@ -31,6 +31,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: GlassMotion
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         AppGroupID: $(APP_GROUP_ID)
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
@@ -58,6 +60,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: GlassMotion
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         AppGroupID: $(APP_GROUP_ID)
         NSWidgetWantsLocation: true
         NSLocationWhenInUseUsageDescription: The Sky Above You widget uses your location to draw the sky where you are.
