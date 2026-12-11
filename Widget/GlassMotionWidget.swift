@@ -1,0 +1,110 @@
+import SwiftUI
+import WidgetKit
+
+@main
+struct GlassMotionWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        GlassMotionWidget()
+    }
+}
+
+struct GlassMotionWidget: Widget {
+    let kind = "GlassMotionWidget"
+
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: kind, intent: SelectMediaIntent.self, provider: MediaProvider()) { entry in
+            MediaWidgetView(entry: entry)
+        }
+        .configurationDisplayName("GIF & Video")
+        .description("Shows a GIF, short video or photo from GlassMotion.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        // Edge to edge: no padding around the picture.
+        .contentMarginsDisabled()
+    }
+}
+
+struct MediaEntry: TimelineEntry {
+    let date: Date
+    let item: MediaItem?
+    let frames: [UIImage]
+    let animate: Bool
+    let fill: Bool
+}
+
+struct MediaProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> MediaEntry {
+        MediaEntry(date: .now, item: nil, frames: [], animate: false, fill: true)
+    }
+
+    func snapshot(for configuration: SelectMediaIntent, in context: Context) async -> MediaEntry {
+        entry(for: configuration)
+    }
+
+    func timeline(for configuration: SelectMediaIntent, in context: Context) async -> Timeline<MediaEntry> {
+        // One entry is enough: the animation runs by itself (see AnimatedFramesView).
+        // The app reloads the widget when media is added, renamed or deleted.
+        Timeline(entries: [entry(for: configuration)], policy: .never)
+    }
+
+    private func entry(for configuration: SelectMediaIntent) -> MediaEntry {
+        let item = configuration.media.flatMap { MediaStore.item(id: $0.id) }
+            ?? MediaStore.allItems().first
+        let frames = item.map { MediaStore.loadFrames(for: $0) } ?? []
+        return MediaEntry(
+            date: .now,
+            item: item,
+            frames: frames,
+            animate: configuration.animate,
+            fill: configuration.sizing == .fill
+        )
+    }
+}
+
+struct MediaWidgetView: View {
+    let entry: MediaEntry
+
+    var body: some View {
+        content
+            // In tinted and clear (Liquid Glass) modes iOS removes this background and
+            // shows glass instead; the picture itself stays, in full color.
+            .containerBackground(for: .widget) { Color.black }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if entry.frames.isEmpty {
+            VStack(spacing: 6) {
+                Image(systemName: "photo.stack")
+                    .font(.title2)
+                Text("Add a GIF or video in GlassMotion")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+            }
+            .padding()
+        } else if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,
+                  ClockHandRotation.isAvailable {
+            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: entry.fill)
+        } else {
+            FrameView(image: entry.frames[0], fill: entry.fill)
+        }
+    }
+}
+
+/// One frame, sized to the widget.
+struct FrameView: View {
+    let image: UIImage
+    let fill: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            Image(uiImage: image)
+                .resizable()
+                // The key line for Liquid Glass: without it, tinted and clear Home Screen
+                // modes turn the picture into a washed-out monochrome tint.
+                .widgetAccentedRenderingMode(.fullColor)
+                .aspectRatio(contentMode: fill ? .fill : .fit)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+        }
+    }
+}

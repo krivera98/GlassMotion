@@ -1,0 +1,74 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project GlassMotion.xcodeproj \
+            -scheme GlassMotion \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build.log 2>&1 || true
+          grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log || true
+          grep -q 'BUILD SUCCEEDED' build.log
+
+      # Sideloading tools (Impactor, Sideloadly, AltStore) read the entitlements already in
+      # the app to know which capabilities to request, so sign ad hoc with the App Group.
+      - name: Package IPA
+        run: |
+          APP=DerivedData/Build/Products/Release-iphoneos/GlassMotion.app
+          GROUP=$(grep -E '^\s+APP_GROUP_ID:' project.yml | awk '{print $2}')
+          cat > ent.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>com.apple.security.application-groups</key>
+            <array><string>$GROUP</string></array>
+          </dict></plist>
+          PLIST
+          codesign -f -s - --entitlements ent.plist "$APP/PlugIns/GlassMotionWidget.appex"
+          codesign -f -s - --entitlements ent.plist "$APP"
+          codesign -d --entitlements - "$APP/PlugIns/GlassMotionWidget.appex"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry GlassMotion.ipa Payload
+          ls -lh GlassMotion.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassMotion-ipa
+          path: GlassMotion.ipa
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
