@@ -154,29 +154,33 @@ struct PhotoFrameView<Photo: View>: View {
 
     // MARK: Film strip
 
-    @ViewBuilder
-    private func filmStrip(size: CGSize, unit: CGFloat) -> some View {
-        let count = style.cellCount(for: size)
-        let square = size.width <= size.height * 1.6
-        let angle: Double = square ? -8 : -3
+    /// The strip's size, where each picture goes on it, and the width of the sprocket bands.
+    private static func filmGeometry(size: CGSize, count: Int) -> (strip: CGSize, cells: [CGRect], band: CGFloat) {
         var length = size.width * 1.2
         var gap = length * 0.02
         var cellWidth = (length - gap * CGFloat(count + 1)) / CGFloat(count)
         var cellHeight = cellWidth / 1.5
-        let band = cellHeight * 0.24
         let maxHeight = size.height * 0.8
-        if cellHeight + band * 2 > maxHeight {
+        if cellHeight * 1.48 > maxHeight {
             // Too tall: shrink the cells, and the strip no longer runs off the sides.
             cellHeight = maxHeight / 1.48
             cellWidth = cellHeight * 1.5
             gap = cellWidth * 0.04
             length = cellWidth * CGFloat(count) + gap * CGFloat(count + 1)
         }
-        let finalBand = cellHeight * 0.24
-        let strip = CGSize(width: length, height: cellHeight + finalBand * 2)
+        let band = cellHeight * 0.24
         let cells = (0..<count).map { index in
-            CGRect(x: gap + CGFloat(index) * (cellWidth + gap), y: finalBand, width: cellWidth, height: cellHeight)
+            CGRect(x: gap + CGFloat(index) * (cellWidth + gap), y: band, width: cellWidth, height: cellHeight)
         }
+        return (CGSize(width: length, height: cellHeight + band * 2), cells, band)
+    }
+
+    @ViewBuilder
+    private func filmStrip(size: CGSize, unit: CGFloat) -> some View {
+        let count = style.cellCount(for: size)
+        let angle: Double = size.width <= size.height * 1.6 ? -8 : -3
+        let geometry = Self.filmGeometry(size: size, count: count)
+        let strip = geometry.strip, cells = geometry.cells, finalBand = geometry.band
         ZStack(alignment: .topLeading) {
             Image(size: strip) { context in
                 FramePainter.filmStrip(in: &context, size: strip, cells: cells, band: finalBand)

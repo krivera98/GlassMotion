@@ -45,7 +45,7 @@ jobs:
           EX=DerivedData/Build/Products/Release-iphoneos/GlassMotion.app/PlugIns/GlassMotionWidget.appex
           plutil -p "$EX/Info.plist" | grep -E 'CFBundleVersion|NSWidgetWantsLocation|NSExtensionPointIdentifier'
           find "$EX" -path '*Metadata.appintents*' -type f
-          for INTENT in SelectMediaIntent SkyWidgetIntent; do
+          for INTENT in SelectMediaIntent SkyWidgetIntent PassWidgetIntent; do
             if grep -rqa "$INTENT" "$EX/Metadata.appintents"; then echo "found $INTENT"; else echo "::error::$INTENT missing from App Intent metadata"; exit 1; fi
           done
           grep -iE 'appintents.*(warning|error)' build.log | head -20 || true

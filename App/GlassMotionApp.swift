@@ -9,6 +9,8 @@ struct GlassMotionApp: App {
                     .tabItem { Label("Media", systemImage: "photo.stack") }
                 SkyView()
                     .tabItem { Label("Sky", systemImage: "sparkles") }
+                PassView()
+                    .tabItem { Label("Pass", systemImage: "ticket") }
             }
         }
     }

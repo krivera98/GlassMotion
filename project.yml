@@ -36,6 +36,7 @@ targets:
         AppGroupID: $(APP_GROUP_ID)
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
+        NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     entitlements:

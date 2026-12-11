@@ -1,0 +1,220 @@
+import EventKit
+import Foundation
+import UIKit
+
+enum PassFeedError: LocalizedError {
+    case badName
+    case nothingFound(String)
+    case calendarDenied
+
+    var errorDescription: String? {
+        switch self {
+        case .badName: "Check the name or link and try again."
+        case .nothingFound(let what): "Couldn't find \(what)."
+        case .calendarDenied: "GlassMotion can't read your calendar. Allow it in Settings > Apps > GlassMotion > Calendars."
+        }
+    }
+}
+
+/// A tiny RSS reader: each <item> as a dictionary of element name (with its prefix, such as
+/// "letterboxd:filmTitle") to text.
+final class RSSItems: NSObject, XMLParserDelegate {
+    private(set) var items: [[String: String]] = []
+    private var current: [String: String]?
+    private var text = ""
+
+    static func parse(_ data: Data) -> [[String: String]] {
+        let reader = RSSItems()
+        let parser = XMLParser(data: data)
+        parser.delegate = reader
+        parser.parse()
+        return reader.items
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        if elementName == "item" { current = [:] }
+        text = ""
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        text += String(decoding: CDATABlock, as: UTF8.self)
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?,
+                qualifiedName qName: String?) {
+        if elementName == "item" {
+            if let current { items.append(current) }
+            current = nil
+        } else if current != nil {
+            current?[elementName] = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        text = ""
+    }
+}
+
+enum PassFeeds {
+    private static func fetch(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (iPhone) GlassMotion", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode == 404 { throw PassFeedError.badName }
+        return data
+    }
+
+    private static func day(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: String(text.prefix(10)))
+    }
+
+    private static func rfc822(_ text: String?) -> Date? {
+        guard let text, !text.isEmpty else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["EEE, dd MMM yyyy HH:mm:ss Z", "EEE, dd MMM yyyy HH:mm:ss zzz", "EEE MMM dd HH:mm:ss Z yyyy"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    // MARK: Letterboxd
+
+    /// The latest diary entry from a Letterboxd profile's public RSS feed. Accepts a
+    /// username or a profile link.
+    static func letterboxd(_ input: String) async throws -> (MovieTicket, UIImage?) {
+        var user = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = user.range(of: "letterboxd.com/") {
+            user = String(user[range.upperBound...]).split(separator: "/").first.map(String.init) ?? ""
+        }
+        user = user.trimmingCharacters(in: CharacterSet(charactersIn: "@/ "))
+        guard !user.isEmpty, let url = URL(string: "https://letterboxd.com/\(user)/rss/") else { throw PassFeedError.badName }
+
+        let items = RSSItems.parse(try await fetch(url))
+        guard let item = items.first(where: { $0["letterboxd:filmTitle"] != nil }) else {
+            throw PassFeedError.nothingFound("a logged film on that profile")
+        }
+        var ticket = MovieTicket()
+        ticket.letterboxdUser = user
+        ticket.title = item["letterboxd:filmTitle"] ?? ""
+        ticket.year = item["letterboxd:filmYear"] ?? ""
+        ticket.rating = item["letterboxd:memberRating"].flatMap(Double.init)
+        ticket.watched = day(item["letterboxd:watchedDate"]) ?? rfc822(item["pubDate"]) ?? .now
+        ticket.link = item["link"] ?? ""
+        // A ticket number from the entry's id, so it stays the same for the same entry.
+        let digits = (item["guid"] ?? ticket.link).filter(\.isNumber)
+        ticket.ticketNumber = String(digits.suffix(7)).isEmpty ? "0000001" : String(digits.suffix(7))
+        let description = item["description"] ?? ""
+        if let range = description.range(of: #"<img src="([^"]+)""#, options: .regularExpression) {
+            ticket.posterURL = String(description[range]).replacingOccurrences(of: "<img src=\"", with: "")
+                .replacingOccurrences(of: "\"", with: "")
+        }
+        return (ticket, await image(ticket.posterURL))
+    }
+
+    static func image(_ link: String) async -> UIImage? {
+        guard let url = URL(string: link), let data = try? await fetch(url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    // MARK: Goodreads
+
+    /// The book being read now and the last few read, from a Goodreads profile's public
+    /// RSS feeds. Accepts the numeric user id or a profile link.
+    static func goodreads(_ input: String, borrower: String) async throws -> LibraryCard {
+        var id = input
+        if let range = input.range(of: #"/(user/show|review/list)/(\d+)"#, options: .regularExpression) {
+            id = String(input[range])
+        }
+        id = id.filter(\.isNumber)
+        guard !id.isEmpty else { throw PassFeedError.badName }
+
+        func shelf(_ name: String) async throws -> [[String: String]] {
+            guard let url = URL(string: "https://www.goodreads.com/review/list_rss/\(id)?shelf=\(name)") else { return [] }
+            return RSSItems.parse(try await fetch(url))
+        }
+        let reading = try await shelf("currently-reading")
+        let read = try await shelf("read")
+        guard let current = reading.first ?? read.first else {
+            throw PassFeedError.nothingFound("any books on that profile (is it public?)")
+        }
+        var card = LibraryCard()
+        card.goodreadsUser = id
+        card.borrower = borrower
+        card.title = current["title"] ?? ""
+        card.author = current["author_name"] ?? ""
+        let started = rfc822(current["user_date_added"]) ?? .now
+        card.dueDate = Calendar.current.date(byAdding: .day, value: 21, to: max(started, .now.addingTimeInterval(-20 * 86400))) ?? .now
+        card.history = read
+            .filter { $0["title"] != current["title"] }
+            .prefix(3)
+            .map { item in
+                LibraryCard.Entry(date: rfc822(item["user_read_at"]) ?? rfc822(item["user_date_added"]) ?? .now,
+                                  text: item["title"] ?? "")
+            }
+        return card
+    }
+
+    // MARK: Calendar
+
+    /// The next flight in the calendar: an event in the next six months whose title or
+    /// notes look like a flight ("Flight to Austin (AA 1234)", "UA 88 SFO → NRT", ...).
+    static func nextFlight(passenger: String) async throws -> BoardingPass {
+        let store = EKEventStore()
+        guard try await store.requestFullAccessToEvents() else { throw PassFeedError.calendarDenied }
+        let end = Calendar.current.date(byAdding: .month, value: 6, to: .now) ?? .now
+        let events = store.events(matching: store.predicateForEvents(withStart: .now, end: end, calendars: nil))
+            .sorted { $0.startDate < $1.startDate }
+        for event in events {
+            let title = event.title ?? ""
+            let location = event.location ?? ""
+            let notes = event.notes ?? ""
+            let text = [title, location, notes].joined(separator: "\n")
+            let flightNumber = firstMatch(#"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b"#, in: title)
+                ?? firstMatch(#"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b"#, in: notes)
+            let looksLikeFlight = title.range(of: "flight|✈|vuelo|vol ", options: [.regularExpression, .caseInsensitive]) != nil
+            guard looksLikeFlight || (flightNumber != nil && airports(in: text).count >= 2) else { continue }
+
+            var pass = BoardingPass()
+            pass.passenger = passenger
+            pass.departure = event.startDate
+            pass.countdownStart = .now
+            pass.flight = flightNumber.map { $0.replacingOccurrences(of: " ", with: "") } ?? ""
+            // Origin usually sits in the location ("Dallas DFW"), the destination in the title.
+            let codes = airports(in: location) + airports(in: title) + airports(in: notes)
+            var unique: [String] = []
+            for code in codes where !unique.contains(code) { unique.append(code) }
+            pass.from = unique.first ?? ""
+            pass.to = unique.dropFirst().first ?? ""
+            if let city = firstMatch(#"(?i)flight to ([^(\n]+)"#, in: title) {
+                pass.toCity = city.replacingOccurrences(of: "Flight to ", with: "", options: .caseInsensitive)
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            pass.fromCity = location.replacingOccurrences(of: pass.from, with: "").trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            pass.seat = firstMatch(#"(?i)seat:?\s*\d{1,2}[A-K]"#, in: notes)
+                .flatMap { firstMatch(#"\d{1,2}[A-Ka-k]"#, in: $0) }?.uppercased() ?? ""
+            pass.gate = firstMatch(#"(?i)gate:?\s*[A-Z]?\d{1,3}[A-Z]?"#, in: notes)
+                .flatMap { firstMatch(#"[A-Z]?\d{1,3}[A-Z]?$"#, in: $0) } ?? ""
+            return pass
+        }
+        throw PassFeedError.nothingFound("a flight in your calendar for the next six months")
+    }
+
+    private static let notAirports: Set<String> = ["THE", "AND", "FOR", "YOU", "ARE", "PNR", "REF", "UTC", "GMT", "EST", "PST", "CST", "MST", "EDT", "PDT", "CDT", "MDT", "CET", "BST", "SEAT", "VIA", "NON", "TBD", "ETA", "ETD"]
+
+    static func airports(in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"\b[A-Z]{3}\b"#) else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+            .filter { !notAirports.contains($0) }
+    }
+
+    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+        text.range(of: pattern, options: .regularExpression).map { String(text[$0]) }
+    }
+}
