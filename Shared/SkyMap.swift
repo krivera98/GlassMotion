@@ -149,13 +149,13 @@ enum SkyPainter {
         }
     }
 
-    /// The sky painted on a dome ceiling high above you, seen from below and to the north
-    /// of its center, like looking up into a glass dome: its base is an ellipse overhead
-    /// and the panels shrink toward the oculus at the top. South is at the bottom of the
-    /// opening (north in the southern hemisphere), east on the left.
+    /// The sky painted on a dome ceiling right above you: you stand under its center and
+    /// look straight up, so its base is a circle overhead with the oculus in the middle
+    /// and the panels shrink toward it. North is at the top (south in the southern
+    /// hemisphere) and east on the left, as the sky looks when you lie on your back.
     struct Projection {
         /// The dome has radius 1 and its base sits `height` above your eyes; you stand
-        /// `back` from its center, on the side away from where you face.
+        /// `back` from its center (0: directly underneath).
         let height: Double
         let back: Double
         let facingSouth: Bool
@@ -165,21 +165,18 @@ enum SkyPainter {
         var shift: CGPoint = .zero
 
         init(size: CGSize, facingSouth: Bool, margin: CGFloat) {
-            let wide = size.width > size.height * 1.6
-            height = wide ? 1.4 : 1.8
-            back = wide ? 2.0 : 1.6
+            height = 0.8
+            back = 0
             self.facingSouth = facingSouth
-            // Looking at a point a little above the dome's base, over its center.
-            let look = SIMD3<Double>(0, -back, height + 0.35)
-            forward = look / (look * look).sum().squareRoot()
-            up = SIMD3(0, forward.z, -forward.y)
-            // Fit the dome and the ledge around it.
-            var points = stride(from: 0.0, to: 360, by: 4).compactMap { lens(domePoint(altitude: 0, azimuth: $0, radius: 1.13)) }
-            if let top = lens(domePoint(altitude: 90, azimuth: 0)) { points.append(top) }
+            // Looking straight up at the oculus.
+            forward = SIMD3(0, 0, 1)
+            up = SIMD3(0, 1, 0)
+            // Fit the ledge around the base and the compass letters just outside it.
+            let points = stride(from: 0.0, to: 360, by: 4).compactMap { lens(domePoint(altitude: 0, azimuth: $0, radius: 1.25)) }
             let xs = points.map(\.x), ys = points.map(\.y)
             let width = max(0.01, (xs.max() ?? 1) - (xs.min() ?? -1))
             let tall = max(0.01, (ys.max() ?? 1) - (ys.min() ?? -1))
-            scale = min((size.width - 2 * margin) / width, (size.height - 2 * margin) / tall) * (wide ? 1 : 1.04)
+            scale = min((size.width - 2 * margin) / width, (size.height - 2 * margin) / tall)
             let mid = CGPoint(x: ((xs.max() ?? 0) + (xs.min() ?? 0)) / 2, y: ((ys.max() ?? 0) + (ys.min() ?? 0)) / 2)
             shift = CGPoint(x: size.width / 2 - scale * mid.x, y: size.height / 2 + scale * mid.y)
         }

@@ -23,10 +23,11 @@ tinted or clear look (iOS 26).
 
 ## Sky Above You
 
-The **Sky** tab and the **Sky Above You** widget draw the sky over where you are as a
-dome seen from inside: you stand in the middle facing south (north in the southern
-hemisphere) and look up, so the horizon curves round you, the dome's ribs meet overhead,
-and things rise on the left, arc over and set on the right.
+The **Sky** tab and the **Sky Above You** widget paint the sky over where you are on a
+dome ceiling, as if standing right under a glass dome and looking straight up: its base
+is a circle overhead, a bronze lattice of panels shrinks toward the oculus in the middle,
+and a lit ledge runs round the base. North is at the top (south in the southern
+hemisphere) and east on the left. The lattice is solid; the dotted lines are paths through the sky.
 
 - **Planets, the Sun and the Moon**, with dotted paths for the next 24 hours. As the sky
   turns, these form rings around the pole star.
@@ -96,6 +97,11 @@ The **Pass** tab and the **Pass** widget (medium size) show:
   along the route from when the countdown starts until departure; the widget moves it
   every 15 minutes and the countdown runs live.
 
+Each pass has a **Style** button (the palette icon): pick a color palette or your own
+accent color, and mix fonts for titles, text and handwriting. Besides iOS's own fonts it
+includes Special Elite (typewriter), Nanum Brush Script (ink brush), Mrs Saint Delafield
+(fine script), Homemade Apple (handwriting) and Syncopate (wide), all open-license.
+
 ## Sideload it with Impactor (no Mac needed)
 
 GitHub builds an unsigned `GlassMotion.ipa` on a Mac runner every time `main` changes
@@ -163,6 +169,10 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `Widget/PassWidget.swift` | Pass widget |
 
 ## Credits
+
+Fonts in `Shared/Fonts`: Special Elite, Syncopate and Homemade Apple (Apache License 2.0);
+Mrs Saint Delafield and Nanum Brush Script (SIL Open Font License 1.1), from Google Fonts.
+
 
 - Star positions: [HYG database](https://github.com/astronexus/HYG-Database) v4.1 by
   David Nash, CC BY-SA 4.0.
