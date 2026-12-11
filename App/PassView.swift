@@ -9,6 +9,7 @@ struct PassView: View {
     @State private var passes = PassStore.load()
     @State private var poster = PassStore.poster()
     @State private var editing: Editing?
+    @State private var styling: Editing?
     @State private var refreshing = false
 
     enum Editing: String, Identifiable {
@@ -21,15 +22,13 @@ struct PassView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     passSection("Movie Ticket", subtitle: source(for: .movie), kind: .movie) {
-                        MovieTicketCard(ticket: passes.movie, poster: poster)
+                        card(.movie, style: passes.movieStyle)
                     }
                     passSection("Library Card", subtitle: source(for: .library), kind: .library) {
-                        LibraryCardView(card: passes.library)
+                        card(.library, style: passes.libraryStyle)
                     }
                     passSection("Boarding Pass", subtitle: source(for: .flight), kind: .flight) {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            BoardingPassCard(pass: passes.flight, now: context.date)
-                        }
+                        card(.flight, style: passes.flightStyle)
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("On the Home Screen").font(.headline)
@@ -57,6 +56,19 @@ struct PassView: View {
                     }
                 }
             }
+            .sheet(item: $styling) { kind in
+                NavigationStack {
+                    PassStyleEditor(style: style(for: kind), original: defaultStyle(for: kind),
+                                    preview: { AnyView(card(kind, style: $0)) }) { newStyle in
+                        switch kind {
+                        case .movie: passes.movieStyle = newStyle
+                        case .library: passes.libraryStyle = newStyle
+                        case .flight: passes.flightStyle = newStyle
+                        }
+                        save()
+                    }
+                }
+            }
         }
     }
 
@@ -69,13 +81,43 @@ struct PassView: View {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { styling = kind } label: { Image(systemName: "paintpalette") }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Style")
                 Button("Edit") { editing = kind }
                     .buttonStyle(.bordered)
             }
             ScaledPass { card() }
                 .aspectRatio(PassLayout.size.width / PassLayout.size.height, contentMode: .fit)
-                .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
                 .onTapGesture { editing = kind }
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ kind: Editing, style: PassStyle) -> some View {
+        switch kind {
+        case .movie: MovieTicketCard(ticket: passes.movie, poster: poster, style: style)
+        case .library: LibraryCardView(card: passes.library, style: style)
+        case .flight:
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                BoardingPassCard(pass: passes.flight, style: style, now: context.date)
+            }
+        }
+    }
+
+    private func style(for kind: Editing) -> PassStyle {
+        switch kind {
+        case .movie: passes.movieStyle
+        case .library: passes.libraryStyle
+        case .flight: passes.flightStyle
+        }
+    }
+
+    private func defaultStyle(for kind: Editing) -> PassStyle {
+        switch kind {
+        case .movie: .movie
+        case .library: .library
+        case .flight: .flight
         }
     }
 
@@ -349,6 +391,93 @@ struct FlightEditor: View {
             message = "Found \(found.flight.isEmpty ? "a flight" : found.flight) on \(found.departure.formatted(date: .abbreviated, time: .shortened))."
         } catch {
             message = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Style
+
+/// Colors and fonts for one pass, mixed and matched, with a live preview.
+struct PassStyleEditor: View {
+    @State var style: PassStyle
+    let original: PassStyle
+    let preview: (PassStyle) -> AnyView
+    let onSave: (PassStyle) -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                ScaledPass { preview(style) }
+                    .aspectRatio(PassLayout.size.width / PassLayout.size.height, contentMode: .fit)
+                    .padding(.vertical, 10)
+                    .listRowBackground(Color.clear)
+            }
+            Section("Colors") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 10)], spacing: 12) {
+                    ForEach(PassPalette.allCases) { palette in
+                        Button {
+                            style.palette = palette
+                            style.accentRGB = nil
+                        } label: {
+                            VStack(spacing: 4) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(LinearGradient(colors: [palette.paper.0, palette.paper.1],
+                                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    Circle().fill(palette.accent).frame(width: 14, height: 14).padding(5)
+                                    Text("Aa").font(.system(size: 13, weight: .bold)).foregroundStyle(palette.ink)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                                .frame(height: 40)
+                                .overlay(RoundedRectangle(cornerRadius: 8)
+                                    .stroke(style.palette == palette ? Color.accentColor : Color.secondary.opacity(0.3),
+                                            lineWidth: style.palette == palette ? 2.5 : 0.5))
+                                Text(palette.title).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+                ColorPicker("Accent color", selection: accent, supportsOpacity: false)
+                if style.accentRGB != nil {
+                    Button("Use the Palette's Accent") { style.accentRGB = nil }
+                }
+            }
+            Section {
+                fontPicker("Titles", selection: $style.titleFont)
+                fontPicker("Text", selection: $style.textFont)
+                fontPicker("Handwriting", selection: $style.handFont)
+            } header: {
+                Text("Fonts")
+            } footer: {
+                Text("Titles are the film, book and airports. Handwriting is the names on the library card.")
+            }
+            Section {
+                Button("Back to the Original Look") { style = original }
+            }
+        }
+        .navigationTitle("Style")
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(EditorButtons { onSave(style) })
+    }
+
+    private func fontPicker(_ title: String, selection: Binding<PassFont>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(PassFont.allCases) { font in
+                Text(font.title).font(font.font(17)).tag(font)
+            }
+        }
+        .pickerStyle(.navigationLink)
+    }
+
+    private var accent: Binding<Color> {
+        Binding {
+            style.accent
+        } set: { color in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+            style.accentRGB = [Double(r), Double(g), Double(b)]
         }
     }
 }

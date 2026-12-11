@@ -42,12 +42,14 @@ struct PassWidget: Widget {
 }
 
 struct PassEntry: TimelineEntry {
+    static let shadowRoom: CGFloat = 12
     let date: Date
     let kind: PassKindChoice
     /// The pass drawn as a picture, so it keeps its colors on a Clear or Tinted Home Screen.
     /// For the boarding pass, without the plane and countdown, which go on top.
     let card: UIImage?
     let flight: BoardingPass
+    var flightStyle: PassStyle = .flight
     var look: WidgetLook = .color
     var backdrop: FrameBackdrop = .dark
 }
@@ -77,18 +79,22 @@ struct PassProvider: AppIntentTimelineProvider {
         let card = await MainActor.run { () -> UIImage? in
             let view: AnyView
             switch configuration.pass {
-            case .movie: view = AnyView(MovieTicketCard(ticket: passes.movie, poster: poster))
-            case .library: view = AnyView(LibraryCardView(card: passes.library))
-            case .flight: view = AnyView(BoardingPassCard(pass: passes.flight, showLive: false))
+            case .movie: view = AnyView(MovieTicketCard(ticket: passes.movie, poster: poster, style: passes.movieStyle))
+            case .library: view = AnyView(LibraryCardView(card: passes.library, style: passes.libraryStyle))
+            case .flight: view = AnyView(BoardingPassCard(pass: passes.flight, style: passes.flightStyle, showLive: false))
             }
-            let renderer = ImageRenderer(content: view.frame(width: PassLayout.size.width, height: PassLayout.size.height))
+            // Drawn with room around it for the shadow.
+            let renderer = ImageRenderer(content: view
+                .frame(width: PassLayout.size.width, height: PassLayout.size.height)
+                .padding(PassEntry.shadowRoom))
             renderer.scale = 3
             return renderer.uiImage
         }
         let start = Date.now
         return (0..<count).map { index in
             PassEntry(date: start.addingTimeInterval(Double(index) * 900), kind: configuration.pass, card: card,
-                      flight: passes.flight, look: configuration.look, backdrop: configuration.backdrop.backdrop)
+                      flight: passes.flight, flightStyle: passes.flightStyle,
+                      look: configuration.look, backdrop: configuration.backdrop.backdrop)
         }
     }
 }
@@ -103,18 +109,20 @@ struct PassWidgetView: View {
                     Image(uiImage: card)
                         .resizable()
                         .widgetAccentedRenderingMode(entry.look.imageRendering)
-                        .frame(width: PassLayout.size.width, height: PassLayout.size.height)
+                        .frame(width: PassLayout.size.width + PassEntry.shadowRoom * 2,
+                               height: PassLayout.size.height + PassEntry.shadowRoom * 2)
+                        .offset(x: -PassEntry.shadowRoom, y: -PassEntry.shadowRoom)
                 }
                 if entry.kind == .flight {
-                    PassPlane()
+                    PassPlane(style: entry.flightStyle)
                         .position(BoardingPassCard.planePoint(progress: entry.flight.progress(at: entry.date)))
-                    PassCountdown(departure: entry.flight.departure, now: entry.date)
+                    PassCountdown(departure: entry.flight.departure, now: entry.date, style: entry.flightStyle)
                         .offset(x: BoardingPassCard.countdownOrigin.x, y: BoardingPassCard.countdownOrigin.y)
                 }
             }
             .frame(width: PassLayout.size.width, height: PassLayout.size.height, alignment: .topLeading)
         }
-        .padding(6)
+        .padding(8)
         .containerBackground(for: .widget) { entry.backdrop.view }
     }
 }

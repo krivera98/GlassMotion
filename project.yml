@@ -35,6 +35,13 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         AppGroupID: $(APP_GROUP_ID)
         UILaunchScreen: {}
+        UIAppFonts:
+          - SpecialElite-Regular.ttf
+          - MrsSaintDelafield-Regular.ttf
+          - NanumBrushScript-Regular.ttf
+          - Syncopate-Bold.ttf
+          - Syncopate-Regular.ttf
+          - HomemadeApple-Regular.ttf
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
         NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
         UIApplicationSceneManifest:
@@ -60,6 +67,13 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
+        UIAppFonts:
+          - SpecialElite-Regular.ttf
+          - MrsSaintDelafield-Regular.ttf
+          - NanumBrushScript-Regular.ttf
+          - Syncopate-Bold.ttf
+          - Syncopate-Regular.ttf
+          - HomemadeApple-Regular.ttf
         CFBundleDisplayName: GlassMotion
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)

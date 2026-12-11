@@ -72,6 +72,23 @@ struct SavedPasses: Codable, Equatable {
     var movie = MovieTicket()
     var library = LibraryCard()
     var flight = BoardingPass()
+    // Optional so passes saved before styles existed still load.
+    var movieLook: PassStyle?
+    var libraryLook: PassStyle?
+    var flightLook: PassStyle?
+
+    var movieStyle: PassStyle {
+        get { movieLook ?? .movie }
+        set { movieLook = newValue }
+    }
+    var libraryStyle: PassStyle {
+        get { libraryLook ?? .library }
+        set { libraryLook = newValue }
+    }
+    var flightStyle: PassStyle {
+        get { flightLook ?? .flight }
+        set { flightLook = newValue }
+    }
 }
 
 /// Passes live in the App Group container next to the media, so the widget can draw them.
