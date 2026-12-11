@@ -85,7 +85,11 @@ Media tab previews them all with your own pictures.
 
 ## Pass
 
-The **Pass** tab and the **Pass** widget (medium size) show:
+The **Pass** tab and the **Pass** widget show the passes below. The widget comes in all
+three sizes, each with its own layout: small is a torn-off ticket stub, a date-due slip or
+a compact pass with the route and countdown; large is a tall ticket with a big poster, a
+book card with ten lines, or a full boarding pass with the stub along the bottom. The Pass
+tab previews whichever size you pick.
 
 - **Movie Ticket**: your last film logged on Letterboxd (from your profile's public RSS
   feed), with its poster, rating, a ticket number and a QR code to the review. Or type a

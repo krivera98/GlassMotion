@@ -2,9 +2,20 @@ from PIL import Image, ImageDraw
 import math, random
 Q = 6  # mask pixels per point
 
-def ticket(w, h, notch_x=None, r=9, corner=12, perf=True):
+def tear(i):
+    return 1.6 + 1.1 * math.sin(i * 2.7) + 0.7 * math.sin(i * 5.3 + 1) + 0.4 * math.sin(i * 11.1)
+
+def ticket(w, h, notch_x=None, r=9, corner=12, perf=True, notch_y=None, torn_left=False):
+    """As TicketShape in PassCards.swift."""
     m = Image.new('L', (int(w * Q), int(h * Q)), 0); d = ImageDraw.Draw(m)
-    d.rounded_rectangle((0, 0, w * Q - 1, h * Q - 1), radius=corner * Q, fill=255)
+    if torn_left:
+        d.rounded_rectangle((0, 0, w * Q - 1, h * Q - 1), radius=corner * Q, fill=255)
+        d.rectangle((0, 0, corner * Q, h * Q), fill=255)
+        steps = int(h / 2.5)
+        pts = [(0, 0)] + [(tear(i) * Q, i * h / steps * Q) for i in range(steps + 1)] + [(0, h * Q)]
+        d.polygon(pts, fill=0)
+    else:
+        d.rounded_rectangle((0, 0, w * Q - 1, h * Q - 1), radius=corner * Q, fill=255)
     if notch_x is not None:
         for y in (0, h):
             d.ellipse(((notch_x - r) * Q, (y - r) * Q, (notch_x + r) * Q, (y + r) * Q), fill=0)
@@ -13,6 +24,14 @@ def ticket(w, h, notch_x=None, r=9, corner=12, perf=True):
             while y < h - r - 4:
                 d.ellipse(((notch_x - 1.1) * Q, (y - 1.1) * Q, (notch_x + 1.1) * Q, (y + 1.1) * Q), fill=0)
                 y += 5
+    if notch_y is not None:
+        for x in (0, w):
+            d.ellipse(((x - r) * Q, (notch_y - r) * Q, (x + r) * Q, (notch_y + r) * Q), fill=0)
+        if perf:
+            x = r + 5
+            while x < w - r - 4:
+                d.ellipse(((x - 1.1) * Q, (notch_y - 1.1) * Q, (x + 1.1) * Q, (notch_y + 1.1) * Q), fill=0)
+                x += 5
     return m
 
 def rect(w, h, box, corner=0):

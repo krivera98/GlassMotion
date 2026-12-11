@@ -1,20 +1,46 @@
 import SwiftUI
 
-/// Every pass is laid out at the medium widget's size and scaled to fit wherever it goes.
+/// The three widget sizes a pass comes in, each with its own layout.
+enum PassSize: String, CaseIterable, Identifiable, Codable {
+    case small, medium, large
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Large"
+        }
+    }
+
+    /// The size the pass is laid out at; it is scaled to fit wherever it goes.
+    var size: CGSize {
+        switch self {
+        case .small: CGSize(width: 158, height: 158)
+        case .medium: CGSize(width: 364, height: 170)
+        case .large: CGSize(width: 340, height: 356)
+        }
+    }
+
+    /// Added to the names of the paper renders; the medium ones have none.
+    var suffix: String { self == .medium ? "" : "-" + rawValue }
+}
+
 enum PassLayout {
-    static let size = CGSize(width: 364, height: 170)
+    static let size = PassSize.medium.size
 }
 
 /// Shows a fixed-size pass scaled to fit its space, centered.
 struct ScaledPass<Content: View>: View {
+    var size: CGSize = PassLayout.size
     @ViewBuilder let content: Content
 
     var body: some View {
         GeometryReader { geometry in
-            let scale = min(geometry.size.width / PassLayout.size.width,
-                            geometry.size.height / PassLayout.size.height)
+            let scale = min(geometry.size.width / size.width, geometry.size.height / size.height)
             content
-                .frame(width: PassLayout.size.width, height: PassLayout.size.height)
+                .frame(width: size.width, height: size.height)
                 .scaleEffect(scale)
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -24,26 +50,65 @@ struct ScaledPass<Content: View>: View {
 // MARK: - Paper
 
 /// A ticket: rounded corners, half-circle notches where the stub tears off, and a line of
-/// punched holes between them.
+/// punched holes between them. The stub is to the right (`notchX`) or below (`notchY`).
+/// With `tornLeft`, the left edge is ragged where it was torn from a longer ticket.
 struct TicketShape: Shape {
     var notchX: CGFloat?
+    var notchY: CGFloat?
     var notchRadius: CGFloat = 9
     var cornerRadius: CGFloat = 12
+    var tornLeft = false
+
+    /// How far in the torn edge reaches at each step down it (the renders use the same).
+    static func tear(_ index: Int) -> CGFloat {
+        let i = Double(index)
+        return CGFloat(1.6 + 1.1 * sin(i * 2.7) + 0.7 * sin(i * 5.3 + 1) + 0.4 * sin(i * 11.1))
+    }
+    static let tearStep: CGFloat = 2.5
 
     func path(in rect: CGRect) -> Path {
-        let card = Path(roundedRect: rect, cornerRadius: cornerRadius)
-        guard let notchX else { return card }
-        var holes = Path()
-        holes.addEllipse(in: CGRect(x: rect.minX + notchX - notchRadius, y: rect.minY - notchRadius,
-                                    width: notchRadius * 2, height: notchRadius * 2))
-        holes.addEllipse(in: CGRect(x: rect.minX + notchX - notchRadius, y: rect.maxY - notchRadius,
-                                    width: notchRadius * 2, height: notchRadius * 2))
-        var y = rect.minY + notchRadius + 5
-        while y < rect.maxY - notchRadius - 4 {
-            holes.addEllipse(in: CGRect(x: rect.minX + notchX - 1.1, y: y - 1.1, width: 2.2, height: 2.2))
-            y += 5
+        var card: Path
+        if tornLeft {
+            card = Path()
+            let r = cornerRadius
+            let steps = Int(rect.height / Self.tearStep)
+            card.move(to: CGPoint(x: rect.minX + Self.tear(0), y: rect.minY))
+            card.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+            card.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY + r), radius: r)
+            card.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+            card.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX - r, y: rect.maxY), radius: r)
+            card.addLine(to: CGPoint(x: rect.minX + Self.tear(steps), y: rect.maxY))
+            for index in stride(from: steps - 1, through: 0, by: -1) {
+                card.addLine(to: CGPoint(x: rect.minX + Self.tear(index), y: rect.minY + CGFloat(index) * rect.height / CGFloat(steps)))
+            }
+            card.closeSubpath()
+        } else {
+            card = Path(roundedRect: rect, cornerRadius: cornerRadius)
         }
-        return card.subtracting(holes)
+        var holes = Path()
+        if let notchX {
+            holes.addEllipse(in: CGRect(x: rect.minX + notchX - notchRadius, y: rect.minY - notchRadius,
+                                        width: notchRadius * 2, height: notchRadius * 2))
+            holes.addEllipse(in: CGRect(x: rect.minX + notchX - notchRadius, y: rect.maxY - notchRadius,
+                                        width: notchRadius * 2, height: notchRadius * 2))
+            var y = rect.minY + notchRadius + 5
+            while y < rect.maxY - notchRadius - 4 {
+                holes.addEllipse(in: CGRect(x: rect.minX + notchX - 1.1, y: y - 1.1, width: 2.2, height: 2.2))
+                y += 5
+            }
+        }
+        if let notchY {
+            holes.addEllipse(in: CGRect(x: rect.minX - notchRadius, y: rect.minY + notchY - notchRadius,
+                                        width: notchRadius * 2, height: notchRadius * 2))
+            holes.addEllipse(in: CGRect(x: rect.maxX - notchRadius, y: rect.minY + notchY - notchRadius,
+                                        width: notchRadius * 2, height: notchRadius * 2))
+            var x = rect.minX + notchRadius + 5
+            while x < rect.maxX - notchRadius - 4 {
+                holes.addEllipse(in: CGRect(x: x - 1.1, y: rect.minY + notchY - 1.1, width: 2.2, height: 2.2))
+                x += 5
+            }
+        }
+        return notchX == nil && notchY == nil ? card : card.subtracting(holes)
     }
 }
 
@@ -152,7 +217,7 @@ private struct FieldLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title)
-                .font(style.textFont.font(6))
+                .font(style.textFont.font(max(6, valueSize * 0.52)))
                 .kerning(0.8)
                 .foregroundStyle(style.muted)
             Text(value.isEmpty ? "—" : value)
@@ -171,11 +236,160 @@ struct MovieTicketCard: View {
     let ticket: MovieTicket
     let poster: UIImage?
     var style: PassStyle = .movie
+    var size: PassSize = .medium
 
     private let stubX: CGFloat = 278
 
     var body: some View {
-        let dark = style.palette.isDark
+        switch size {
+        case .small: small
+        case .medium: medium
+        case .large: large
+        }
+    }
+
+    private var dark: Bool { style.palette.isDark }
+    private var number: String { ticket.ticketNumber.isEmpty ? "000001" : ticket.ticketNumber }
+    private var credits: String { [ticket.year, ticket.director].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var watched: String { ticket.watched.formatted(.dateTime.day().month(.abbreviated).year()) }
+
+    /// The poster, printed on the ticket in a thin frame.
+    private func posterView(width: CGFloat, height: CGFloat) -> some View {
+        Group {
+            if let poster {
+                Image(uiImage: poster).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color(white: 0.25), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: "film").font(.system(size: width * 0.27)).foregroundStyle(.white.opacity(0.4))
+                }
+            }
+        }
+        .frame(width: width, height: height)
+        .opacity(0.96)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .overlay(RoundedRectangle(cornerRadius: 3).stroke(style.ink.opacity(0.2), lineWidth: 0.6))
+    }
+
+    @ViewBuilder
+    private func qr(_ side: CGFloat) -> some View {
+        if let qr = PassCodes.qrCode(ticket.link.isEmpty ? ticket.title : ticket.link) {
+            Image(uiImage: qr)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: side, height: side)
+                .blendMode(.multiply)
+                .padding(side * 0.07)
+                .background(dark ? style.ink : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 3))
+                .compositingGroup()
+        }
+    }
+
+    // MARK: Small: a stub torn off a longer ticket.
+
+    private var small: some View {
+        let size = PassSize.small.size
+        return ZStack(alignment: .topLeading) {
+            PassSurface(shape: TicketShape(cornerRadius: 10, tornLeft: true), style: style)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ADMIT ONE")
+                    .font(style.textFont.font(6.5, bold: true)).kerning(2)
+                    .foregroundStyle(style.accent)
+                Text(title)
+                    .font(style.titleFont.font(17, bold: true))
+                    .foregroundStyle(style.ink)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.45)
+                Text(credits)
+                    .font(style.textFont.font(7))
+                    .foregroundStyle(style.muted)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                HStack(alignment: .lastTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ticket.stars.isEmpty ? "—" : ticket.stars)
+                            .font(.system(size: 11))
+                            .foregroundStyle(style.accent)
+                        Text(watched)
+                            .font(style.textFont.font(7.5, bold: true))
+                            .foregroundStyle(style.ink)
+                    }
+                    Spacer(minLength: 4)
+                    Text("Nº \(number)")
+                        .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(style.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .printed(dark: dark)
+            .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-movie-small", size: size)
+    }
+
+    // MARK: Large: a tall ticket with the stub along the bottom.
+
+    private var large: some View {
+        let size = PassSize.large.size
+        let stubY: CGFloat = 262
+        return ZStack(alignment: .topLeading) {
+            PassSurface(shape: TicketShape(notchY: stubY), style: style)
+            posterView(width: 132, height: 198)
+                .offset(x: 16, y: 16)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ADMIT ONE")
+                    .font(style.textFont.font(7.5, bold: true)).kerning(2)
+                    .foregroundStyle(style.accent)
+                Text(title)
+                    .font(style.titleFont.font(24, bold: true))
+                    .foregroundStyle(style.ink)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.45)
+                Spacer(minLength: 0)
+                FieldLabel(title: "WATCHED", value: watched, style: style)
+                FieldLabel(title: "RATED", value: ticket.stars, style: style, valueColor: style.accent, valueSize: 13)
+            }
+            .printed(dark: dark)
+            .frame(width: size.width - 164 - 16, height: 198, alignment: .topLeading)
+            .offset(x: 164, y: 16)
+            HStack(alignment: .top, spacing: 18) {
+                FieldLabel(title: "DIRECTED BY", value: ticket.director, style: style, valueSize: 10)
+                    .frame(width: 132, alignment: .leading)
+                FieldLabel(title: "YEAR", value: ticket.year, style: style, valueSize: 10)
+                FieldLabel(title: "TICKET", value: "Nº " + number, style: style, valueSize: 10)
+            }
+            .offset(x: 16, y: 226)
+            // Stub.
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("ADMIT ONE")
+                        .font(style.titleFont.font(15, bold: true)).kerning(1)
+                        .foregroundStyle(style.ink)
+                    Text(ticket.stars.isEmpty ? "—" : ticket.stars)
+                        .font(.system(size: 12))
+                        .foregroundStyle(style.accent)
+                    Text("Nº \(number)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(style.muted)
+                }
+                .printed(dark: dark)
+                Spacer()
+                qr(62)
+            }
+            .padding(.horizontal, 18)
+            .frame(width: size.width, height: size.height - stubY)
+            .offset(y: stubY)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-movie-large", size: size)
+    }
+
+    // MARK: Medium
+
+    private var medium: some View {
         ZStack(alignment: .topLeading) {
             PassSurface(shape: TicketShape(notchX: stubX), style: style)
 
@@ -266,30 +480,94 @@ struct MovieTicketCard: View {
 struct LibraryCardView: View {
     let card: LibraryCard
     var style: PassStyle = .library
+    var size: PassSize = .medium
 
     private var rule: Color { style.ink.opacity(0.28) }
     private var dueInk: Color {
         style.palette.isDark ? style.accent : Color(red: 0.42, green: 0.2, blue: 0.55)
     }
 
-    private var rows: [(date: Date?, text: String, isDue: Bool)] {
+    private func rows(_ count: Int) -> [(date: Date?, text: String, isDue: Bool)] {
         var rows: [(Date?, String, Bool)] = [(card.dueDate, card.borrower, true)]
-        rows += card.history.prefix(3).map { entry -> (Date?, String, Bool) in (entry.date, entry.text, false) }
-        while rows.count < 4 { rows.append((nil, "", false)) }
+        rows += card.history.prefix(count - 1).map { entry -> (Date?, String, Bool) in (entry.date, entry.text, false) }
+        while rows.count < count { rows.append((nil, "", false)) }
         return rows.map { (date: $0.0, text: $0.1, isDue: $0.2) }
     }
 
+    private var dark: Bool { style.palette.isDark }
+    private var bookTitle: String { card.title.isEmpty ? "What you're reading" : card.title }
+
     var body: some View {
-        let dark = style.palette.isDark
-        ZStack(alignment: .topLeading) {
+        switch size {
+        case .small: small
+        case .medium: lined(rowCount: 4, rowHeight: 19, dateWidth: 96, handSize: 12)
+        case .large: lined(rowCount: 10, rowHeight: 26, dateWidth: 104, handSize: 14)
+        }
+    }
+
+    // MARK: Small: the date-due slip, one big stamp.
+
+    private var small: some View {
+        let size = PassSize.small.size
+        return ZStack(alignment: .topLeading) {
+            PassSurface(shape: RoundedRectangle(cornerRadius: 5), style: style, seed: 29, stains: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(bookTitle)
+                    .font(style.titleFont.font(10.5))
+                    .foregroundStyle(style.ink.opacity(0.9))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .printed(dark: dark)
+                Text("DATE DUE")
+                    .font(style.textFont.font(7.5, bold: true)).kerning(1.5)
+                    .foregroundStyle(style.accent)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 15)
+                    .overlay(alignment: .top) { Rectangle().fill(style.accent).frame(height: 1) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(style.accent).frame(height: 1) }
+                    .printed(dark: dark)
+                Spacer(minLength: 0)
+                Text(card.dueDate.formatted(.dateTime.month(.abbreviated).day().year()).uppercased())
+                    .font(.custom("Courier-Bold", size: 15))
+                    .foregroundStyle(dueInk.opacity(0.85))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(dueInk.opacity(0.6), lineWidth: 1.2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .mask(StampTexture(seed: 5))
+                    .rotationEffect(.degrees(-4))
+                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 0)
+                Text(card.borrower)
+                    .font(style.handFont.font(13))
+                    .foregroundStyle(handInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .bottom) { Rectangle().fill(rule).frame(height: 0.7).offset(y: 2) }
+            }
+            .padding(12)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-library-small", size: size)
+    }
+
+    // MARK: Medium and large: the book card, with a line for each time it went out.
+
+    private func lined(rowCount: Int, rowHeight: CGFloat, dateWidth: CGFloat, handSize: CGFloat) -> some View {
+        let size = self.size.size
+        let rows = rows(rowCount)
+        return ZStack(alignment: .topLeading) {
             PassSurface(shape: RoundedRectangle(cornerRadius: 5), style: style, seed: 23, stains: true)
             VStack(alignment: .leading, spacing: 0) {
-                typedLine(label: "TITLE", value: card.title.isEmpty ? "What you're reading" : card.title)
+                typedLine(label: "TITLE", value: bookTitle)
                 typedLine(label: "AUTHOR", value: card.author)
                     .padding(.bottom, 6)
                 // The table.
                 HStack(spacing: 0) {
-                    Text("DUE DATE").frame(width: 96)
+                    Text("DUE DATE").frame(width: dateWidth)
                     Rectangle().fill(style.accent).frame(width: 1)
                     Text("BORROWER'S NAME").frame(maxWidth: .infinity)
                 }
@@ -316,25 +594,25 @@ struct LibraryCardView: View {
                                 Color.clear
                             }
                         }
-                        .frame(width: 96)
+                        .frame(width: dateWidth)
                         Rectangle().fill(style.accent.opacity(0.7)).frame(width: 1)
                         Text(row.text)
-                            .font(style.handFont.font(12))
+                            .font(style.handFont.font(handSize))
                             .foregroundStyle(handInk.opacity(row.isDue ? 1 : 0.8))
                             .lineLimit(1)
                             .minimumScaleFactor(0.4)
                             .padding(.leading, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(height: 19)
+                    .frame(height: rowHeight)
                     .overlay(alignment: .bottom) { Rectangle().fill(rule).frame(height: 0.7) }
                 }
             }
             .padding(.horizontal, 14)
             .padding(.top, 9)
         }
-        .frame(width: PassLayout.size.width, height: PassLayout.size.height, alignment: .topLeading)
-        .paperLight("pass-library", size: PassLayout.size)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-library" + self.size.suffix, size: size)
     }
 
     /// Fountain-pen blue on light cards, the card's ink on dark ones.
@@ -370,19 +648,212 @@ struct BoardingPassCard: View {
     /// they keep moving).
     var showLive = true
     var now = Date()
+    var size: PassSize = .medium
 
     static let stubX: CGFloat = 268
-    static let routeStart = CGPoint(x: 92, y: 66)
-    static let routeEnd = CGPoint(x: 176, y: 66)
-    /// Where the countdown sits on the card, for the widget's live overlay.
-    static let countdownOrigin = CGPoint(x: stubX + 12, y: 84)
 
-    static func planePoint(progress: Double) -> CGPoint {
-        CGPoint(x: routeStart.x + (routeEnd.x - routeStart.x) * progress, y: routeStart.y)
+    /// Where the moving parts go on each size, for the card and the widget's live overlay.
+    struct Live {
+        let routeStart: CGPoint
+        let routeEnd: CGPoint
+        let countdownOrigin: CGPoint
+        let countdownWidth: CGFloat
+        let countdownSize: CGFloat
+
+        func planePoint(progress: Double) -> CGPoint {
+            CGPoint(x: routeStart.x + (routeEnd.x - routeStart.x) * progress, y: routeStart.y)
+        }
+
+        static func of(_ size: PassSize) -> Live {
+            switch size {
+            case .small:
+                Live(routeStart: CGPoint(x: 22, y: 78), routeEnd: CGPoint(x: 136, y: 78),
+                     countdownOrigin: CGPoint(x: 12, y: 129), countdownWidth: 134, countdownSize: 13)
+            case .medium:
+                Live(routeStart: CGPoint(x: 92, y: 66), routeEnd: CGPoint(x: 176, y: 66),
+                     countdownOrigin: CGPoint(x: stubX + 12, y: 84),
+                     countdownWidth: PassSize.medium.size.width - stubX - 24, countdownSize: 11)
+            case .large:
+                Live(routeStart: CGPoint(x: 116, y: 70), routeEnd: CGPoint(x: 224, y: 70),
+                     countdownOrigin: CGPoint(x: 16, y: 276), countdownWidth: 190, countdownSize: 17)
+            }
+        }
     }
 
+    private var live: Live { .of(size) }
+    private var dark: Bool { style.palette.isDark }
+    private var airline: String { style.textFont.allowsCapitals ? pass.airline.uppercased() : pass.airline }
+
     var body: some View {
-        let dark = style.palette.isDark
+        switch size {
+        case .small: small
+        case .medium: medium
+        case .large: large
+        }
+    }
+
+    /// The colored band across the top, printed on the paper, with the title in it.
+    private func band<S: Shape>(_ shape: S, height: CGFloat, titleSize: CGFloat, width: CGFloat, showAirline: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            shape.fill(style.accent.opacity(0.95))
+                .mask(alignment: .top) { Rectangle().frame(height: height) }
+                .clipShape(shape)
+            HStack {
+                Text("BOARDING PASS")
+                    .font(style.titleFont.font(titleSize, bold: true)).kerning(2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Spacer(minLength: 6)
+                if showAirline {
+                    Text(airline)
+                        .font(style.textFont.font(titleSize * 0.8, bold: true)).kerning(1)
+                        .lineLimit(1)
+                } else {
+                    Image(systemName: "airplane").font(.system(size: titleSize, weight: .bold))
+                }
+            }
+            .foregroundStyle(.white)
+            .printed(dark: true)
+            .padding(.horizontal, 12)
+            .frame(width: width, height: height)
+        }
+    }
+
+    private func route(dot: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: live.routeStart)
+                path.addLine(to: live.routeEnd)
+            }
+            .stroke(style.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [0.1, 4]))
+            Circle().fill(style.accent).frame(width: dot, height: dot).position(live.routeStart)
+            Circle().stroke(style.accent, lineWidth: 1.2).frame(width: dot, height: dot).position(live.routeEnd)
+            if showLive {
+                PassPlane(style: style).position(live.planePoint(progress: pass.progress(at: now)))
+            }
+        }
+    }
+
+    private func countdown(label: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Text("DEPARTS IN")
+                .font(style.textFont.font(label)).kerning(0.8)
+                .foregroundStyle(style.muted)
+                .offset(x: live.countdownOrigin.x, y: live.countdownOrigin.y - label * 1.5)
+            if showLive {
+                PassCountdown(departure: pass.departure, now: now, style: style,
+                              width: live.countdownWidth, fontSize: live.countdownSize)
+                    .offset(x: live.countdownOrigin.x, y: live.countdownOrigin.y)
+            }
+        }
+    }
+
+    // MARK: Small: route and countdown, gate and seat.
+
+    private var small: some View {
+        let size = PassSize.small.size
+        let stubY: CGFloat = 108
+        let shape = TicketShape(notchY: stubY, notchRadius: 7, cornerRadius: 10)
+        return ZStack(alignment: .topLeading) {
+            PassSurface(shape: shape, style: style)
+            band(shape, height: 24, titleSize: 7.5, width: size.width, showAirline: false)
+            HStack(alignment: .top) {
+                airport(code: pass.from, city: pass.fromCity, alignment: .leading, size: 24)
+                Spacer(minLength: 4)
+                airport(code: pass.to, city: pass.toCity, alignment: .trailing, size: 24)
+            }
+            .frame(width: size.width - 24)
+            .offset(x: 12, y: 28)
+            route(dot: 4)
+            HStack(alignment: .top, spacing: 0) {
+                FieldLabel(title: "FLIGHT", value: pass.flight, style: style, valueSize: 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                FieldLabel(title: "GATE", value: pass.gate, style: style, valueSize: 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                FieldLabel(title: "SEAT", value: pass.seat, style: style, valueSize: 9)
+            }
+            .frame(width: size.width - 24)
+            .offset(x: 12, y: 85)
+            countdown(label: 5.5)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-flight-small", size: size)
+    }
+
+    // MARK: Large: everything, the stub along the bottom.
+
+    private var large: some View {
+        let size = PassSize.large.size
+        let stubY: CGFloat = 248
+        let shape = TicketShape(notchY: stubY)
+        let fieldWidth = (size.width - 32) / 4
+        return ZStack(alignment: .topLeading) {
+            PassSurface(shape: shape, style: style)
+            band(shape, height: 36, titleSize: 11, width: size.width, showAirline: true)
+            HStack(alignment: .top) {
+                airport(code: pass.from, city: pass.fromCity, alignment: .leading, size: 38)
+                    .frame(width: 92, alignment: .leading)
+                Spacer()
+                airport(code: pass.to, city: pass.toCity, alignment: .trailing, size: 38)
+                    .frame(width: 92, alignment: .trailing)
+            }
+            .frame(width: size.width - 32)
+            .offset(x: 16, y: 44)
+            route(dot: 6)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 0) {
+                    FieldLabel(title: "PASSENGER", value: style.textFont.allowsCapitals ? pass.passenger.uppercased() : pass.passenger,
+                               style: style, valueSize: 13)
+                        .frame(width: fieldWidth * 2, alignment: .leading)
+                    FieldLabel(title: "FLIGHT", value: pass.flight, style: style, valueSize: 13)
+                        .frame(width: fieldWidth, alignment: .leading)
+                    FieldLabel(title: "DATE", value: pass.departure.formatted(.dateTime.day().month(.abbreviated)).uppercased(),
+                               style: style, valueSize: 13)
+                }
+                HStack(alignment: .top, spacing: 0) {
+                    FieldLabel(title: "BOARDING", value: pass.boarding.formatted(date: .omitted, time: .shortened),
+                               style: style, valueColor: style.accent, valueSize: 13)
+                        .frame(width: fieldWidth, alignment: .leading)
+                    FieldLabel(title: "DEPARTS", value: pass.departure.formatted(date: .omitted, time: .shortened),
+                               style: style, valueSize: 13)
+                        .frame(width: fieldWidth, alignment: .leading)
+                    FieldLabel(title: "GATE", value: pass.gate, style: style, valueSize: 13)
+                        .frame(width: fieldWidth, alignment: .leading)
+                    FieldLabel(title: "SEAT", value: pass.seat, style: style, valueSize: 13)
+                }
+                HStack(alignment: .top, spacing: 0) {
+                    FieldLabel(title: "GROUP", value: pass.group, style: style, valueSize: 13)
+                        .frame(width: fieldWidth, alignment: .leading)
+                    FieldLabel(title: "GATE CLOSES",
+                               value: pass.departure.addingTimeInterval(-15 * 60).formatted(date: .omitted, time: .shortened),
+                               style: style, valueSize: 13)
+                        .frame(width: fieldWidth * 2, alignment: .leading)
+                    FieldLabel(title: "CLASS", value: "ECONOMY", style: style, valueSize: 13)
+                }
+            }
+            .frame(width: size.width - 32, alignment: .leading)
+            .offset(x: 16, y: 108)
+            // Stub.
+            countdown(label: 6.5)
+            HStack(spacing: 14) {
+                FieldLabel(title: "FLIGHT", value: pass.flight, style: style, valueSize: 11)
+                FieldLabel(title: "SEAT", value: pass.seat, style: style, valueSize: 11)
+            }
+            .frame(width: 110, alignment: .trailing)
+            .offset(x: size.width - 16 - 110, y: 262)
+            Barcode(text: pass.flight + pass.passenger + pass.seat, color: style.ink)
+                .frame(width: size.width - 32, height: 44)
+                .opacity(dark ? 0.9 : 0.85)
+                .offset(x: 16, y: 300)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .paperLight("pass-flight-large", size: size)
+    }
+
+    // MARK: Medium
+
+    @ViewBuilder
+    private var medium: some View {
         let shape = TicketShape(notchX: Self.stubX)
         ZStack(alignment: .topLeading) {
             PassSurface(shape: shape, style: style)
@@ -415,16 +886,7 @@ struct BoardingPassCard: View {
             airport(code: pass.to, city: pass.toCity, alignment: .trailing)
                 .frame(width: 80, alignment: .trailing)
                 .offset(x: Self.stubX - 16 - 80, y: 40)
-            Path { path in
-                path.move(to: Self.routeStart)
-                path.addLine(to: Self.routeEnd)
-            }
-            .stroke(style.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [0.1, 4]))
-            Circle().fill(style.accent).frame(width: 5, height: 5).position(Self.routeStart)
-            Circle().stroke(style.accent, lineWidth: 1.2).frame(width: 5, height: 5).position(Self.routeEnd)
-            if showLive {
-                PassPlane(style: style).position(Self.planePoint(progress: pass.progress(at: now)))
-            }
+            route(dot: 5)
 
             // Details.
             VStack(alignment: .leading, spacing: 7) {
@@ -456,14 +918,7 @@ struct BoardingPassCard: View {
             }
             .frame(width: PassLayout.size.width - Self.stubX - 24, alignment: .leading)
             .offset(x: Self.stubX + 12, y: 40)
-            Text("DEPARTS IN")
-                .font(style.textFont.font(6)).kerning(0.8)
-                .foregroundStyle(style.muted)
-                .offset(x: Self.stubX + 12, y: Self.countdownOrigin.y - 9)
-            if showLive {
-                PassCountdown(departure: pass.departure, now: now, style: style)
-                    .offset(x: Self.countdownOrigin.x, y: Self.countdownOrigin.y)
-            }
+            countdown(label: 6)
             Barcode(text: pass.flight + pass.passenger + pass.seat, color: style.ink)
                 .frame(width: PassLayout.size.width - Self.stubX - 24, height: 34)
                 .opacity(dark ? 0.9 : 0.85)
@@ -473,15 +928,15 @@ struct BoardingPassCard: View {
         .paperLight("pass-flight", size: PassLayout.size)
     }
 
-    private func airport(code: String, city: String, alignment: HorizontalAlignment) -> some View {
+    private func airport(code: String, city: String, alignment: HorizontalAlignment, size: CGFloat = 28) -> some View {
         VStack(alignment: alignment, spacing: 0) {
             Text(code.isEmpty ? "———" : code.uppercased())
-                .font(style.titleFont.font(28, bold: true))
+                .font(style.titleFont.font(size, bold: true))
                 .foregroundStyle(style.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text(city)
-                .font(style.textFont.font(7.5))
+                .font(style.textFont.font(max(6.5, size * 0.27)))
                 .foregroundStyle(style.muted)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -506,6 +961,8 @@ struct PassCountdown: View {
     let departure: Date
     var now = Date()
     var style: PassStyle = .flight
+    var width: CGFloat = PassLayout.size.width - BoardingPassCard.stubX - 24
+    var fontSize: CGFloat = 11
 
     var body: some View {
         Group {
@@ -515,11 +972,11 @@ struct PassCountdown: View {
                 Text("Departed")
             }
         }
-        .font(style.textFont.font(11, bold: true))
+        .font(style.textFont.font(fontSize, bold: true))
         .foregroundStyle(style.accent)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(width: PassLayout.size.width - BoardingPassCard.stubX - 24, height: 14, alignment: .leading)
+        .frame(width: width, height: fontSize * 1.3, alignment: .leading)
     }
 }
 

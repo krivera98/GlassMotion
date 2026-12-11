@@ -11,6 +11,7 @@ struct PassView: View {
     @State private var editing: Editing?
     @State private var styling: Editing?
     @State private var refreshing = false
+    @AppStorage("passPreviewSize") private var previewSize: PassSize = .medium
 
     enum Editing: String, Identifiable {
         case movie, library, flight
@@ -21,6 +22,10 @@ struct PassView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
+                    Picker("Size", selection: $previewSize) {
+                        ForEach(PassSize.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                     passSection("Movie Ticket", subtitle: source(for: .movie), kind: .movie) {
                         card(.movie, style: passes.movieStyle)
                     }
@@ -32,7 +37,7 @@ struct PassView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("On the Home Screen").font(.headline)
-                        Text("Add the Pass widget (medium size), then touch and hold it, choose Edit Widget and pick which pass it shows. On the boarding pass, the plane moves along the route as departure gets closer.")
+                        Text("Add the Pass widget in any size (each has its own layout), then touch and hold it, choose Edit Widget and pick which pass it shows. On the boarding pass, the plane moves along the route as departure gets closer.")
                             .foregroundStyle(.secondary)
                     }
                     .font(.footnote)
@@ -58,7 +63,7 @@ struct PassView: View {
             }
             .sheet(item: $styling) { kind in
                 NavigationStack {
-                    PassStyleEditor(style: style(for: kind), original: defaultStyle(for: kind),
+                    PassStyleEditor(style: style(for: kind), original: defaultStyle(for: kind), size: previewSize.size,
                                     preview: { AnyView(card(kind, style: $0)) }) { newStyle in
                         switch kind {
                         case .movie: passes.movieStyle = newStyle
@@ -87,8 +92,10 @@ struct PassView: View {
                 Button("Edit") { editing = kind }
                     .buttonStyle(.bordered)
             }
-            ScaledPass { card() }
-                .aspectRatio(PassLayout.size.width / PassLayout.size.height, contentMode: .fit)
+            ScaledPass(size: previewSize.size) { card() }
+                .aspectRatio(previewSize.size.width / previewSize.size.height, contentMode: .fit)
+                .frame(maxWidth: previewSize == .small ? 220 : .infinity)
+                .frame(maxWidth: .infinity)
                 .onTapGesture { editing = kind }
         }
     }
@@ -96,11 +103,11 @@ struct PassView: View {
     @ViewBuilder
     private func card(_ kind: Editing, style: PassStyle) -> some View {
         switch kind {
-        case .movie: MovieTicketCard(ticket: passes.movie, poster: poster, style: style)
-        case .library: LibraryCardView(card: passes.library, style: style)
+        case .movie: MovieTicketCard(ticket: passes.movie, poster: poster, style: style, size: previewSize)
+        case .library: LibraryCardView(card: passes.library, style: style, size: previewSize)
         case .flight:
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                BoardingPassCard(pass: passes.flight, style: style, now: context.date)
+                BoardingPassCard(pass: passes.flight, style: style, now: context.date, size: previewSize)
             }
         }
     }
@@ -401,14 +408,16 @@ struct FlightEditor: View {
 struct PassStyleEditor: View {
     @State var style: PassStyle
     let original: PassStyle
+    var size: CGSize = PassLayout.size
     let preview: (PassStyle) -> AnyView
     let onSave: (PassStyle) -> Void
 
     var body: some View {
         Form {
             Section {
-                ScaledPass { preview(style) }
-                    .aspectRatio(PassLayout.size.width / PassLayout.size.height, contentMode: .fit)
+                ScaledPass(size: size) { preview(style) }
+                    .aspectRatio(size.width / size.height, contentMode: .fit)
+                    .frame(maxHeight: 260)
                     .padding(.vertical, 10)
                     .listRowBackground(Color.clear)
             }

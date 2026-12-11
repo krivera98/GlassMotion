@@ -5,7 +5,7 @@ Blender's Python module (`bpy`, Blender 5.0, which needs Python 3.11):
 
     uv venv -p 3.11 venv && VIRTUAL_ENV=$PWD/venv uv pip install bpy numpy pillow
     mkdir -p out
-    venv/bin/python job_passes.py   # pass-movie, pass-library, pass-flight
+    venv/bin/python job_passes.py   # pass-movie, pass-library, pass-flight, in all three sizes
     venv/bin/python job_cards.py    # polaroid-1/2, print-land/port, old-land/port
     venv/bin/python job_sprites.py  # tape-1/2, pin, film-2/3
     venv/bin/python job_camera.py   # camera-wide, camera-square
