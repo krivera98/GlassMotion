@@ -34,9 +34,21 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             > build.log 2>&1 || true
           grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log || true
           grep -q 'BUILD SUCCEEDED' build.log
+
+      # A widget whose App Intent metadata is missing doesn't appear in the widget gallery.
+      - name: Check widget metadata
+        run: |
+          EX=DerivedData/Build/Products/Release-iphoneos/GlassMotion.app/PlugIns/GlassMotionWidget.appex
+          plutil -p "$EX/Info.plist" | grep -E 'CFBundleVersion|NSWidgetWantsLocation|NSExtensionPointIdentifier'
+          find "$EX" -path '*Metadata.appintents*' -type f
+          for INTENT in SelectMediaIntent SkyWidgetIntent; do
+            if grep -rqa "$INTENT" "$EX/Metadata.appintents"; then echo "found $INTENT"; else echo "::error::$INTENT missing from App Intent metadata"; exit 1; fi
+          done
+          grep -iE 'appintents.*(warning|error)' build.log | head -20 || true
 
       # Sideloading tools (Impactor, Sideloadly, AltStore) read the entitlements already in
       # the app to know which capabilities to request, so sign ad hoc with the App Group.

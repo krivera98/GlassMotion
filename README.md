@@ -35,6 +35,13 @@ circle (dimmed parts are below it):
   Earth on the night side, so this is within about 15 degrees.
 - **925 stars brighter than magnitude 4.5**, with faint daily circles for the brightest.
 
+**Map Widget** (in the Sky tab) previews the widget at each size, lets you choose Color
+or Glass and labels, and saves them; the widget follows what you saved unless you pick
+something else in Edit Widget. iOS doesn't let apps place widgets themselves, so the
+screen also lists the steps to add it from the widget gallery. If Sky Above You isn't in
+the gallery after updating, restart the iPhone once: iOS keeps an old list of an app's
+widgets.
+
 The app follows your location while the Sky tab is open. The widget gets a fresh
 location each time it refreshes (about every 30 minutes, when iOS allows), so the map
 follows you as you move. Your location stays on the phone. The only download is public
@@ -118,6 +125,8 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `Shared/SkyMap.swift` | Builds and draws the sky map |
 | `Shared/SkyStore.swift` | Location and satellite orbits shared with the widget |
 | `App/SkyView.swift` | Sky tab |
+| `App/SkyWidgetDesigner.swift` | Map Widget designer: style, labels, preview |
+| `Shared/SkyWidgetSettings.swift` | Widget look saved by the designer |
 | `Widget/SkyMapWidget.swift` | Sky Above You widget |
 
 ## Credits

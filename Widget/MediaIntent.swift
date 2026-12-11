@@ -63,16 +63,56 @@ enum WidgetLook: String, AppEnum {
     }
 }
 
-/// Options for the Sky Above You widget.
+/// Sky widget style: what the app's map widget designer saved, or a choice for this widget.
+enum SkyLookChoice: String, AppEnum {
+    case app, color, glass
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Style"
+    static let caseDisplayRepresentations: [SkyLookChoice: DisplayRepresentation] = [
+        .app: "As set in the app",
+        .color: "Color",
+        .glass: "Glass",
+    ]
+}
+
+enum SkyLabelChoice: String, AppEnum {
+    case app, on, off
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Labels"
+    static let caseDisplayRepresentations: [SkyLabelChoice: DisplayRepresentation] = [
+        .app: "As set in the app",
+        .on: "On",
+        .off: "Off",
+    ]
+}
+
+/// Options for the Sky Above You widget. By default it follows the settings saved in the
+/// app (Sky tab > Map Widget).
 struct SkyWidgetIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Sky Map Options"
-    static let description = IntentDescription("Choose how the sky map looks.")
+    static let description = IntentDescription("Choose how the sky map looks, or keep what you set in the app.")
 
-    @Parameter(title: "Style", default: .color)
-    var look: WidgetLook
+    @Parameter(title: "Style", default: .app)
+    var look: SkyLookChoice
 
-    @Parameter(title: "Labels", default: true)
-    var showLabels: Bool
+    @Parameter(title: "Labels", default: .app)
+    var labels: SkyLabelChoice
+
+    /// The settings to draw with: the app's, with this widget's choices on top.
+    var resolved: SkyWidgetSettings {
+        var settings = SkyWidgetSettings.load()
+        switch look {
+        case .color: settings.glass = false
+        case .glass: settings.glass = true
+        case .app: break
+        }
+        switch labels {
+        case .on: settings.showLabels = true
+        case .off: settings.showLabels = false
+        case .app: break
+        }
+        return settings
+    }
 }
 
 struct SelectMediaIntent: WidgetConfigurationIntent {

@@ -36,9 +36,10 @@ struct SkyProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: SkyWidgetIntent, in context: Context) async -> SkyEntry {
         let observer = SkyStore.savedObserver() ?? Observer(latitude: 40, longitude: -74)
+        let settings = configuration.resolved
         return SkyEntry(date: .now,
                         scene: SkyScene.make(date: .now, observer: observer, satellites: SkyStore.cachedSatellites()),
-                        look: configuration.look, showLabels: configuration.showLabels)
+                        look: settings.glass ? .glass : .color, showLabels: settings.showLabels)
     }
 
     func timeline(for configuration: SkyWidgetIntent, in context: Context) async -> Timeline<SkyEntry> {
@@ -46,13 +47,14 @@ struct SkyProvider: AppIntentTimelineProvider {
         if let fresh { SkyStore.save(fresh) }
         let observer = fresh ?? SkyStore.savedObserver()
         let satellites = await SkyStore.refreshSatellitesIfNeeded()
+        let settings = configuration.resolved
         let now = Date()
         let count = Int(refresh / step) + 1
         let entries = (0..<count).map { index -> SkyEntry in
             let date = now.addingTimeInterval(Double(index) * step)
             return SkyEntry(date: date,
                             scene: observer.map { SkyScene.make(date: date, observer: $0, satellites: satellites) },
-                            look: configuration.look, showLabels: configuration.showLabels)
+                            look: settings.glass ? .glass : .color, showLabels: settings.showLabels)
         }
         return Timeline(entries: entries, policy: .after(now.addingTimeInterval(refresh)))
     }

@@ -94,31 +94,53 @@ struct SkyView: View {
     }
 
     private func map(for observer: Observer) -> some View {
-        TimelineView(.periodic(from: .now, by: 20)) { context in
-            let scene = SkyScene.make(date: context.date, observer: observer, satellites: satellites)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    SkyMapImage(scene: scene, showLabels: showLabels)
-                        .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                // Only the map and the list redraw every 20 seconds.
+                TimelineView(.periodic(from: .now, by: 20)) { context in
+                    let scene = SkyScene.make(date: context.date, observer: observer, satellites: satellites)
+                    VStack(alignment: .leading, spacing: 16) {
+                        SkyMapImage(scene: scene, showLabels: showLabels)
+                            .aspectRatio(1, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        upNow(scene)
+                    }
+                }
 
-                    upNow(scene)
-                    legend
-                    Text(String(format: "Your location: %.2f°, %.2f° (stays on this phone)",
-                                observer.latitude, observer.longitude))
+                NavigationLink {
+                    SkyWidgetDesigner(observer: observer, satellites: satellites)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.grid.2x2.fill")
+                            .font(.title3)
+                            .frame(width: 40, height: 40)
+                            .background(.tint.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Map Widget").font(.headline)
+                            Text("Choose Color or Glass, preview it and add it to your Home Screen")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    }
+                    .padding(12)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+
+                legend
+                Text(String(format: "Your location: %.2f°, %.2f° (stays on this phone)",
+                            observer.latitude, observer.longitude))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if satellites.isEmpty {
+                    Text("Satellite orbits download from CelesTrak when you're online.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    if satellites.isEmpty {
-                        Text("Satellite orbits download from CelesTrak when you're online.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("Add the Sky Above You widget from the Home Screen editor to keep this map there. It updates as you move.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
-                .padding()
             }
+            .padding()
         }
     }
 
