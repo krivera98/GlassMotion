@@ -47,102 +47,72 @@ struct TicketShape: Shape {
     }
 }
 
-/// Grain, fibers, light falling across, worn edges, and if asked a stain or a fold.
-struct PaperFinish: View {
+/// Coffee stains and a faint mug ring, for well-used cards.
+struct PaperStains: View {
     var seed: UInt64
-    var dark: Bool
-    var stains = false
-    var crease = false
 
     var body: some View {
         Canvas { context, size in
             var random = SeededRandom(seed)
-            let rect = CGRect(origin: .zero, size: size)
-            // Grain.
-            for _ in 0..<Int(size.width * size.height / 6) {
-                let x = random.next() * size.width, y = random.next() * size.height
-                let light = random.next() > 0.5
-                context.fill(Path(CGRect(x: x, y: y, width: 0.7, height: 0.7)),
-                             with: .color((light ? Color.white : .black).opacity(random.next(0.03...(dark ? 0.1 : 0.07)))))
+            for _ in 0..<3 {
+                let center = CGPoint(x: random.next() * size.width, y: random.next() * size.height)
+                let r = random.next(14...40)
+                context.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                             with: .radialGradient(Gradient(colors: [Color(red: 0.55, green: 0.38, blue: 0.18).opacity(0.13), .clear]),
+                                                   center: center, startRadius: 0, endRadius: r))
             }
-            // Fibers.
-            for _ in 0..<45 {
-                let start = CGPoint(x: random.next() * size.width, y: random.next() * size.height)
-                let angle = random.next() * .pi * 2, length = random.next(3...11)
-                var fiber = Path()
-                fiber.move(to: start)
-                fiber.addQuadCurve(to: CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length),
-                                   control: CGPoint(x: start.x + cos(angle + 0.6) * length * 0.5,
-                                                    y: start.y + sin(angle + 0.6) * length * 0.5))
-                context.stroke(fiber, with: .color((dark ? Color.white : .black).opacity(0.06)), lineWidth: 0.35)
-            }
-            if stains {
-                for _ in 0..<3 {
-                    let center = CGPoint(x: random.next() * size.width, y: random.next() * size.height)
-                    let r = random.next(14...40)
-                    context.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
-                                 with: .radialGradient(Gradient(colors: [Color(red: 0.55, green: 0.38, blue: 0.18).opacity(0.13), .clear]),
-                                                       center: center, startRadius: 0, endRadius: r))
-                }
-                // A faint mug ring.
-                let ring = CGPoint(x: size.width * random.next(0.6...0.9), y: size.height * random.next(0.5...0.9))
-                let r = random.next(22...30)
-                context.stroke(Path(ellipseIn: CGRect(x: ring.x - r, y: ring.y - r, width: r * 2, height: r * 2)),
-                               with: .color(Color(red: 0.5, green: 0.33, blue: 0.15).opacity(0.1)), lineWidth: 1.6)
-            }
-            if crease {
-                var fold = Path()
-                fold.move(to: CGPoint(x: size.width * 0.63, y: 0))
-                fold.addLine(to: CGPoint(x: size.width * 0.58, y: size.height))
-                context.stroke(fold, with: .color(.white.opacity(dark ? 0.08 : 0.5)), lineWidth: 0.9)
-                context.stroke(fold.applying(CGAffineTransform(translationX: 0.9, y: 0)),
-                               with: .color(.black.opacity(0.07)), lineWidth: 0.9)
-                // Paper either side of the fold catches the light differently.
-                var far = Path()
-                far.move(to: CGPoint(x: size.width * 0.63, y: 0))
-                far.addLine(to: CGPoint(x: size.width, y: 0))
-                far.addLine(to: CGPoint(x: size.width, y: size.height))
-                far.addLine(to: CGPoint(x: size.width * 0.58, y: size.height))
-                far.closeSubpath()
-                context.fill(far, with: .color(.black.opacity(0.03)))
-            }
-            // Light from the top left, shade toward the bottom right.
-            context.fill(Path(rect), with: .linearGradient(
-                Gradient(stops: [.init(color: .white.opacity(dark ? 0.07 : 0.16), location: 0),
-                                 .init(color: .clear, location: 0.45),
-                                 .init(color: .black.opacity(dark ? 0.18 : 0.08), location: 1)]),
-                startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
-            // Worn edges.
-            context.fill(Path(rect), with: .radialGradient(
-                Gradient(colors: [.clear, .clear, .black.opacity(dark ? 0.25 : 0.1)]),
-                center: CGPoint(x: size.width / 2, y: size.height / 2),
-                startRadius: 0, endRadius: max(size.width, size.height) * 0.62))
+            let ring = CGPoint(x: size.width * random.next(0.6...0.9), y: size.height * random.next(0.5...0.9))
+            let r = random.next(22...30)
+            context.stroke(Path(ellipseIn: CGRect(x: ring.x - r, y: ring.y - r, width: r * 2, height: r * 2)),
+                           with: .color(Color(red: 0.5, green: 0.33, blue: 0.15).opacity(0.1)), lineWidth: 1.6)
         }
         .allowsHitTesting(false)
     }
 }
 
-/// A piece of paper in the shape given: color, finish, a lit edge and shadows under it.
+/// The paper's color, and stains if asked. Its light, texture, curl and shadow come from
+/// a render laid on top with `.paperLight`.
 struct PassSurface<S: Shape>: View {
     let shape: S
     let style: PassStyle
     var seed: UInt64 = 1
     var stains = false
-    var crease = false
 
     var body: some View {
-        let dark = style.palette.isDark
         ZStack {
             shape.fill(LinearGradient(colors: [style.paperTop, style.paperBottom],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
-            PaperFinish(seed: seed, dark: dark, stains: stains, crease: crease)
-                .clipShape(shape)
-            shape.stroke(LinearGradient(colors: [.white.opacity(dark ? 0.2 : 0.8), .clear, .black.opacity(dark ? 0.5 : 0.18)],
-                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+            if stains {
+                PaperStains(seed: seed).clipShape(shape)
+            }
         }
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.25), radius: 0.8, y: 0.8)
-        .shadow(color: .black.opacity(0.3), radius: 9, x: 0, y: 7)
+    }
+}
+
+/// Light and shadow rendered in Blender for a sheet of paper lying on a table: its curl,
+/// fibers, folds and shadow, as an image to lay over the sheet once it is printed. Black
+/// where it is in shade, white where it shines, so it works over any color.
+struct PaperLight: View {
+    let name: String
+    let size: CGSize
+    /// How far the image reaches past the sheet on each side, for the shadow.
+    var pad: CGFloat = 12
+
+    var body: some View {
+        if let image = UIImage(named: name) {
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: size.width + pad * 2, height: size.height + pad * 2)
+                .offset(x: -pad, y: -pad)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    /// Lays a rendered light-and-shadow image over a sheet of the given size.
+    func paperLight(_ name: String, size: CGSize, pad: CGFloat = 12) -> some View {
+        overlay(alignment: .topLeading) { PaperLight(name: name, size: size, pad: pad) }
     }
 }
 
@@ -166,9 +136,9 @@ struct StampTexture: View {
 }
 
 extension View {
-    /// Printed ink: pressed slightly into the paper.
+    /// Printed ink: a touch of the paper shows through it.
     func printed(dark: Bool) -> some View {
-        shadow(color: dark ? .black.opacity(0.6) : .white.opacity(0.7), radius: 0, x: 0, y: dark ? -0.5 : 0.6)
+        opacity(dark ? 0.95 : 0.92)
     }
 }
 
@@ -207,7 +177,7 @@ struct MovieTicketCard: View {
     var body: some View {
         let dark = style.palette.isDark
         ZStack(alignment: .topLeading) {
-            PassSurface(shape: TicketShape(notchX: stubX), style: style, seed: 11)
+            PassSurface(shape: TicketShape(notchX: stubX), style: style)
 
             // Details.
             VStack(alignment: .leading, spacing: 5) {
@@ -247,11 +217,9 @@ struct MovieTicketCard: View {
                 }
             }
             .frame(width: 96, height: 144)
-            .overlay(LinearGradient(colors: [.white.opacity(0.22), .clear, .clear, .white.opacity(0.06)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+            .opacity(0.96)
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .overlay(RoundedRectangle(cornerRadius: 3).stroke(style.ink.opacity(0.2), lineWidth: 0.6))
-            .shadow(color: .black.opacity(dark ? 0.6 : 0.3), radius: 4, y: 2)
             .offset(x: 168, y: 13)
 
             // Stub.
@@ -284,6 +252,7 @@ struct MovieTicketCard: View {
             .offset(x: stubX)
         }
         .frame(width: PassLayout.size.width, height: PassLayout.size.height, alignment: .topLeading)
+        .paperLight("pass-movie", size: PassLayout.size)
     }
 
     private var title: String {
@@ -365,6 +334,7 @@ struct LibraryCardView: View {
             .padding(.top, 9)
         }
         .frame(width: PassLayout.size.width, height: PassLayout.size.height, alignment: .topLeading)
+        .paperLight("pass-library", size: PassLayout.size)
     }
 
     /// Fountain-pen blue on light cards, the card's ink on dark ones.
@@ -415,12 +385,9 @@ struct BoardingPassCard: View {
         let dark = style.palette.isDark
         let shape = TicketShape(notchX: Self.stubX)
         ZStack(alignment: .topLeading) {
-            PassSurface(shape: shape, style: style, seed: 37, crease: true)
+            PassSurface(shape: shape, style: style)
             // The colored band across the top, printed on the paper.
-            ZStack {
-                shape.fill(style.accent.opacity(0.95))
-                PaperFinish(seed: 38, dark: true).opacity(0.6)
-            }
+            shape.fill(style.accent.opacity(0.95))
             .mask(alignment: .top) { Rectangle().frame(height: 32) }
             .clipShape(shape)
             HStack {
@@ -503,6 +470,7 @@ struct BoardingPassCard: View {
                 .offset(x: Self.stubX + 12, y: 122)
         }
         .frame(width: PassLayout.size.width, height: PassLayout.size.height, alignment: .topLeading)
+        .paperLight("pass-flight", size: PassLayout.size)
     }
 
     private func airport(code: String, city: String, alignment: HorizontalAlignment) -> some View {
