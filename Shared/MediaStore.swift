@@ -12,21 +12,55 @@ import UniformTypeIdentifiers
 /// A group only counts if its folder can really be written to.
 enum AppGroup {
     enum Source: String {
+        case shared = "in both profiles"
         case profile = "signing profile"
         case builtIn = "built in"
         case none = "none usable"
     }
 
     static let builtIn = Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String
-    static let profileGroups = provisionedGroups()
+
+    /// The app's bundle, from either side: the widget lives in <app>/PlugIns/<widget>.appex.
+    static let appBundleURL: URL = {
+        let url = Bundle.main.bundleURL
+        return url.pathExtension == "appex"
+            ? url.deletingLastPathComponent().deletingLastPathComponent()
+            : url
+    }()
+
+    static let widgetBundleURL = appBundleURL
+        .appendingPathComponent("PlugIns/GlassMotionWidget.appex", isDirectory: true)
+
+    /// Groups in this bundle's own profile.
+    static let profileGroups = provisionedGroups(in: Bundle.main.bundleURL)
+
+    /// Groups in both the app's and the widget's profiles. Impactor can list more than one
+    /// (for example name.TEAMID and name.TEAMID.TEAMID), so both sides take the shortest,
+    /// then alphabetical, and end up with the same folder.
+    static let sharedGroups: [String] = {
+        let widget = Set(provisionedGroups(in: widgetBundleURL))
+        return byPreference(provisionedGroups(in: appBundleURL).filter(widget.contains))
+    }()
 
     static let resolved: (identifier: String?, source: Source) = {
-        for group in profileGroups where isUsable(group) { return (group, .profile) }
+        for group in sharedGroups where isUsable(group) { return (group, .shared) }
+        for group in byPreference(profileGroups) where isUsable(group) { return (group, .profile) }
         if let builtIn, isUsable(builtIn) { return (builtIn, .builtIn) }
         return (nil, .none)
     }()
 
     static var identifier: String? { resolved.identifier }
+
+    /// Every other group this bundle may hold media in, from an earlier version that chose
+    /// differently.
+    static var otherGroups: [String] {
+        (profileGroups + [builtIn].compactMap { $0 })
+            .filter { $0 != identifier && !$0.contains("*") }
+    }
+
+    private static func byPreference(_ groups: [String]) -> [String] {
+        groups.filter { !$0.contains("*") }.sorted { ($0.count, $0) < ($1.count, $1) }
+    }
 
     private static func isUsable(_ group: String) -> Bool {
         guard !group.contains("*"),
@@ -42,11 +76,11 @@ enum AppGroup {
         }
     }
 
-    /// App Groups listed in this bundle's signing profile. The profile is a signed
-    /// (CMS) file with the XML property list inside it as plain text.
-    private static func provisionedGroups() -> [String] {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url),
+    /// App Groups listed in a bundle's signing profile. The profile is a signed (CMS)
+    /// file with the XML property list inside it as plain text.
+    private static func provisionedGroups(in bundle: URL) -> [String] {
+        let url = bundle.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: url),
               let start = data.range(of: Data("<?xml".utf8)),
               let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
               let plist = try? PropertyListSerialization.propertyList(
@@ -60,10 +94,11 @@ enum AppGroup {
 
     /// What this bundle (app or widget) sees, for the troubleshooting text.
     static var report: String {
-        let hasProfile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil
+        func list(_ groups: [String]) -> String { groups.isEmpty ? "none" : groups.joined(separator: ", ") }
         return [
             "Using: \(identifier ?? "none") (\(resolved.source.rawValue))",
-            "Profile groups: \(hasProfile ? (profileGroups.isEmpty ? "none" : profileGroups.joined(separator: ", ")) : "no profile")",
+            "App profile: \(list(provisionedGroups(in: appBundleURL)))",
+            "Widget profile: \(list(provisionedGroups(in: widgetBundleURL)))",
             "Built in: \(builtIn ?? "none")",
             "Bundle: \(Bundle.main.bundleIdentifier ?? "?")",
         ].joined(separator: "\n")
@@ -108,6 +143,38 @@ enum MediaStore {
     /// False when no App Group can be written to; the app shows a warning then,
     /// because the widget would not see anything.
     static var isAppGroupAvailable: Bool { groupContainerURL != nil }
+
+    // MARK: Moving media between groups
+
+    /// Moves media saved under another App Group (by an earlier version that picked a
+    /// different one) into the group in use now. Returns how many items moved.
+    @discardableResult
+    static func adoptMediaFromOtherGroups() -> Int {
+        guard groupContainerURL != nil else { return 0 }
+        let fm = FileManager.default
+        var moved = 0
+        for group in AppGroup.otherGroups {
+            guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: group) else { continue }
+            let oldRoot = container.appendingPathComponent("Media", isDirectory: true)
+            guard oldRoot.standardizedFileURL != rootURL.standardizedFileURL,
+                  let folders = try? fm.contentsOfDirectory(at: oldRoot, includingPropertiesForKeys: nil)
+            else { continue }
+            for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
+                let destination = rootURL.appendingPathComponent(folder.lastPathComponent, isDirectory: true)
+                guard !fm.fileExists(atPath: destination.path) else { continue }
+                do {
+                    try fm.moveItem(at: folder, to: destination)
+                    moved += 1
+                } catch {
+                    if (try? fm.copyItem(at: folder, to: destination)) != nil {
+                        try? fm.removeItem(at: folder)
+                        moved += 1
+                    }
+                }
+            }
+        }
+        return moved
+    }
 
     // MARK: Connection check
 

@@ -209,6 +209,9 @@ struct ContentView: View {
     // MARK: Actions
 
     private func reload() {
+        if MediaStore.adoptMediaFromOtherGroups() > 0 {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         items = MediaStore.allItems()
         MediaStore.leaveNote(from: "app")
         widgetSeen = MediaStore.noteDate(from: "widget")

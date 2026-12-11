@@ -66,8 +66,7 @@ struct MediaProvider: AppIntentTimelineProvider {
     private func diagnostics() -> String {
         let group = AppGroup.identifier ?? "no App Group"
         let app = MediaStore.noteDate(from: "app") == nil ? "app not seen" : "app seen"
-        let profiles = AppGroup.profileGroups.isEmpty ? "no profile groups" : "\(AppGroup.profileGroups.count) profile group(s)"
-        return "\(group)\n\(profiles) · \(app)"
+        return "\(group)\n\(AppGroup.resolved.source.rawValue) · \(app)"
     }
 }
 
