@@ -673,7 +673,7 @@ struct BoardingPassCard: View {
             switch size {
             case .small:
                 // Tucked in a passport: no countdown text, the plane is the countdown.
-                Live(routeStart: CGPoint(x: 26, y: 69), routeEnd: CGPoint(x: 132, y: 69),
+                Live(routeStart: CGPoint(x: 26, y: 70), routeEnd: CGPoint(x: 132, y: 70),
                      countdownOrigin: .zero, countdownWidth: 0, countdownSize: 0)
             case .medium:
                 Live(routeStart: CGPoint(x: 92, y: 66), routeEnd: CGPoint(x: 176, y: 66),
@@ -761,7 +761,7 @@ struct BoardingPassCard: View {
 
     /// Where the pass and the passport sit on the small layout.
     static let passportPass = CGRect(x: 10, y: 4, width: 138, height: 130)
-    static let passport = CGRect(x: 3, y: 80, width: 152, height: 214)
+    static let passport = CGRect(x: 3, y: 82, width: 152, height: 214)
 
     private var small: some View {
         let size = PassSize.small.size
@@ -771,14 +771,14 @@ struct BoardingPassCard: View {
             // The pass.
             ZStack(alignment: .topLeading) {
                 PassSurface(shape: shape, style: style)
-                band(shape, height: 22, titleSize: 7, width: sheet.width, showAirline: false)
+                band(shape, height: 20, titleSize: 7, width: sheet.width, showAirline: false)
                 HStack(alignment: .top) {
                     airport(code: pass.from, city: pass.fromCity, alignment: .leading, size: 22)
                     Spacer(minLength: 4)
                     airport(code: pass.to, city: pass.toCity, alignment: .trailing, size: 22)
                 }
                 .frame(width: sheet.width - 20)
-                .offset(x: 10, y: 25)
+                .offset(x: 10, y: 22)
             }
             .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
             .paperLight("pass-flight-passport", size: sheet.size)
