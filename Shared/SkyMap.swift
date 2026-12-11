@@ -153,6 +153,8 @@ enum SkyPainter {
     /// look straight up, so its base is a circle overhead with the oculus in the middle
     /// and the panels shrink toward it. North is at the top (south in the southern
     /// hemisphere) and east on the left, as the sky looks when you lie on your back.
+    /// Square maps show the whole circle with its ledge; wide ones are zoomed in so the
+    /// sky fills them edge to edge.
     struct Projection {
         /// The dome has radius 1 and its base sits `height` above your eyes; you stand
         /// `back` from its center (0: directly underneath).
@@ -161,8 +163,13 @@ enum SkyPainter {
         let facingSouth: Bool
         let forward: SIMD3<Double>
         let up: SIMD3<Double>
+        /// Zoomed in to fill a wide map; the ledge is cut off.
+        let zoomed: Bool
         var scale: CGFloat = 1
         var shift: CGPoint = .zero
+
+        /// The ledge around the base reaches this far from the dome's center.
+        static let ledge = 1.13
 
         init(size: CGSize, facingSouth: Bool, margin: CGFloat) {
             height = 0.8
@@ -171,14 +178,16 @@ enum SkyPainter {
             // Looking straight up at the oculus.
             forward = SIMD3(0, 0, 1)
             up = SIMD3(0, 1, 0)
-            // Fit the ledge around the base and the compass letters just outside it.
-            let points = stride(from: 0.0, to: 360, by: 4).compactMap { lens(domePoint(altitude: 0, azimuth: $0, radius: 1.25)) }
-            let xs = points.map(\.x), ys = points.map(\.y)
-            let width = max(0.01, (xs.max() ?? 1) - (xs.min() ?? -1))
-            let tall = max(0.01, (ys.max() ?? 1) - (ys.min() ?? -1))
-            scale = min((size.width - 2 * margin) / width, (size.height - 2 * margin) / tall)
-            let mid = CGPoint(x: ((xs.max() ?? 0) + (xs.min() ?? 0)) / 2, y: ((ys.max() ?? 0) + (ys.min() ?? 0)) / 2)
-            shift = CGPoint(x: size.width / 2 - scale * mid.x, y: size.height / 2 + scale * mid.y)
+            zoomed = size.width > size.height * 1.6
+            // Straight up, a point at distance r from the center of the base is r / height
+            // from the middle of the view.
+            if zoomed {
+                // The opening reaches the corners.
+                scale = (size.width * size.width + size.height * size.height).squareRoot() / 2 * CGFloat(height)
+            } else {
+                scale = (min(size.width, size.height) / 2 - margin) * CGFloat(height / Self.ledge)
+            }
+            shift = CGPoint(x: size.width / 2, y: size.height / 2)
         }
 
         /// A point on the dome (or, with `radius` above 1, on the ledge around its base),
@@ -452,21 +461,9 @@ enum SkyPainter {
     /// warm, unlike the dotted paths of the sky.
     private static func drawCeiling(_ projection: Projection, in context: inout GraphicsContext,
                                     size: CGSize, unit: CGFloat, transparent: Bool) {
-        let all = Path(CGRect(origin: .zero, size: size))
         let opening = projection.level(radius: 1)
-        let ledge = projection.level(radius: 1.13)
+        let ledge = projection.level(radius: Projection.ledge)
         if !transparent {
-            // Dark mosaic ceiling.
-            context.fill(all, with: .color(Color(red: 0.085, green: 0.07, blue: 0.055)))
-            var random = SeededRandom(5)
-            let tiles: [Color] = [Color(red: 0.24, green: 0.19, blue: 0.12), Color(red: 0.16, green: 0.24, blue: 0.2),
-                                  Color(red: 0.27, green: 0.23, blue: 0.16), Color(red: 0.12, green: 0.1, blue: 0.08)]
-            for _ in 0..<Int(size.width * size.height / 18) {
-                let x = random.next() * size.width, y = random.next() * size.height
-                let r = random.next(0.5...1.6) * unit
-                context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                             with: .color(tiles[min(3, Int(random.next() * 4))].opacity(random.next(0.1...0.28))))
-            }
             // The night sky in the opening, with a glow toward its middle.
             context.fill(opening, with: .color(Color(red: 0.016, green: 0.024, blue: 0.05)))
             let box = opening.boundingRect
@@ -518,7 +515,7 @@ enum SkyPainter {
         context.stroke(opening, with: .color(Color(red: 0.8, green: 0.75, blue: 0.63).opacity(0.8)), lineWidth: bar * 1.5)
         context.stroke(ledge, with: .color(Color(red: 0.27, green: 0.21, blue: 0.15)), lineWidth: bar * 2)
         var lights: [CGPoint] = []
-        for azimuth in stride(from: 0.0, to: 360, by: 12) {
+        for azimuth in stride(from: 6.0, to: 360, by: 12) where Int(azimuth) % 90 > 12 && Int(azimuth) % 90 < 78 {
             if let p = projection.screen(projection.domePoint(altitude: 0, azimuth: azimuth, radius: 1.07, lift: -0.02)) {
                 lights.append(p)
             }
@@ -535,17 +532,26 @@ enum SkyPainter {
         }
     }
 
-    /// Compass points just outside the dome's base.
+    /// N, E, S and W carved into the ledge; on a zoomed map, along its edges.
     private static func drawCompass(projection: Projection, in context: inout GraphicsContext,
                                     size: CGSize, unit: CGFloat) {
-        let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        let names = ["N", "E", "S", "W"]
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
         for (index, name) in names.enumerated() {
-            let azimuth = Double(index) * 45
-            guard let p = projection.screen(projection.domePoint(altitude: 0, azimuth: azimuth, radius: 1.2)),
-                  p.x > 6 * unit, p.x < size.width - 6 * unit, p.y > 6 * unit, p.y < size.height - 4 * unit else { continue }
+            let azimuth = Double(index) * 90
+            guard var p = projection.screen(projection.domePoint(altitude: 0, azimuth: azimuth,
+                                                                   radius: (1 + Projection.ledge) / 2, lift: -0.02)) else { continue }
+            if projection.zoomed {
+                // Where the direction meets the edge of the map, a little inside.
+                let dx = p.x - center.x, dy = p.y - center.y
+                let inset = 9 * unit
+                let t = min(abs(dx) > 0.01 ? (size.width / 2 - inset) / abs(dx) : .infinity,
+                            abs(dy) > 0.01 ? (size.height / 2 - inset) / abs(dy) : .infinity)
+                p = CGPoint(x: center.x + dx * t, y: center.y + dy * t)
+            }
             context.draw(Text(name)
-                .font(.system(size: 7.5 * unit, weight: .semibold, design: .rounded))
-                .foregroundColor(Color(red: 1, green: 0.9, blue: 0.75).opacity(0.6)), at: p)
+                .font(.system(size: 9 * unit, weight: .bold, design: .serif))
+                .foregroundColor(Color(red: 1, green: 0.88, blue: 0.68).opacity(projection.zoomed ? 0.75 : 0.9)), at: p)
         }
     }
 
@@ -569,7 +575,7 @@ struct SkyMapImage: View {
 
     var body: some View {
         GeometryReader { geometry in
-            Image(size: geometry.size, opaque: !glass) { context in
+            Image(size: geometry.size) { context in
                 SkyPainter.draw(scene, in: &context, size: geometry.size,
                                 showLabels: showLabels, transparent: glass)
             }

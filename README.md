@@ -27,7 +27,8 @@ The **Sky** tab and the **Sky Above You** widget paint the sky over where you ar
 dome ceiling, as if standing right under a glass dome and looking straight up: its base
 is a circle overhead, a bronze lattice of panels shrinks toward the oculus in the middle,
 and a lit ledge runs round the base. North is at the top (south in the southern
-hemisphere) and east on the left. The lattice is solid; the dotted lines are paths through the sky.
+hemisphere) and east on the left. Small and large widgets show the whole circle; the medium
+one is zoomed in so the sky fills it. The lattice is solid; the dotted lines are paths through the sky.
 
 - **Planets, the Sun and the Moon**, with dotted paths for the next 24 hours. As the sky
   turns, these form rings around the pole star.
