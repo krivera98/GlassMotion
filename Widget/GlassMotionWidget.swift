@@ -29,6 +29,8 @@ struct MediaEntry: TimelineEntry {
     let frames: [UIImage]
     let animate: Bool
     let fill: Bool
+    /// Shown when there is nothing to display, to tell a missing App Group from an empty library.
+    var diagnostics: String = ""
 }
 
 struct MediaProvider: AppIntentTimelineProvider {
@@ -47,6 +49,7 @@ struct MediaProvider: AppIntentTimelineProvider {
     }
 
     private func entry(for configuration: SelectMediaIntent) -> MediaEntry {
+        MediaStore.leaveNote(from: "widget")
         let item = configuration.media.flatMap { MediaStore.item(id: $0.id) }
             ?? MediaStore.allItems().first
         let frames = item.map { MediaStore.loadFrames(for: $0) } ?? []
@@ -55,8 +58,16 @@ struct MediaProvider: AppIntentTimelineProvider {
             item: item,
             frames: frames,
             animate: configuration.animate,
-            fill: configuration.sizing == .fill
+            fill: configuration.sizing == .fill,
+            diagnostics: diagnostics()
         )
+    }
+
+    private func diagnostics() -> String {
+        let group = AppGroup.identifier ?? "no App Group"
+        let app = MediaStore.noteDate(from: "app") == nil ? "app not seen" : "app seen"
+        let profiles = AppGroup.profileGroups.isEmpty ? "no profile groups" : "\(AppGroup.profileGroups.count) profile group(s)"
+        return "\(group)\n\(profiles) · \(app)"
     }
 }
 
@@ -79,6 +90,13 @@ struct MediaWidgetView: View {
                 Text("Add a GIF or video in GlassMotion")
                     .font(.caption)
                     .multilineTextAlignment(.center)
+                if !entry.diagnostics.isEmpty {
+                    Text(entry.diagnostics)
+                        .font(.system(size: 8).monospaced())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.5)
+                }
             }
             .padding()
         } else if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,

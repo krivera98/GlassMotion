@@ -23,7 +23,10 @@ struct PickedMovie: Transferable {
 struct ContentView: View {
     @State private var items: [MediaItem] = []
     @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var showPhotoPicker = false
     @State private var showFileImporter = false
+    @State private var widgetSeen: Date?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isImporting = false
     @State private var errorMessage: String?
     @State private var renaming: MediaItem?
@@ -68,6 +71,7 @@ struct ContentView: View {
                     }
 
                     howToAddWidget
+                    widgetConnection
                 }
                 .padding()
             }
@@ -75,11 +79,11 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        PhotosPicker(
-                            selection: $pickerItems,
-                            maxSelectionCount: 10,
-                            matching: .any(of: [.images, .videos])
-                        ) {
+                        // A PhotosPicker placed directly in a Menu doesn't open on iOS 26,
+                        // so the menu item only flips a flag and .photosPicker presents it.
+                        Button {
+                            showPhotoPicker = true
+                        } label: {
                             Label("From Photos", systemImage: "photo.on.rectangle")
                         }
                         Button {
@@ -100,6 +104,12 @@ struct ContentView: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
+            .photosPicker(
+                isPresented: $showPhotoPicker,
+                selection: $pickerItems,
+                maxSelectionCount: 10,
+                matching: .any(of: [.images, .videos])
+            )
             .onChange(of: pickerItems) { _, selection in
                 guard !selection.isEmpty else { return }
                 Task {
@@ -136,6 +146,9 @@ struct ContentView: View {
                 Text("This name is what you pick when you edit the widget.")
             }
             .onAppear(perform: reload)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reload() }
+            }
         }
     }
 
@@ -169,10 +182,36 @@ struct ContentView: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    /// Shows whether the widget has reached the shared folder, with details to send back
+    /// when it hasn't.
+    private var widgetConnection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let widgetSeen {
+                Label("Widget connected (last checked \(widgetSeen.formatted(.relative(presentation: .named))))",
+                      systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Label("The widget hasn't reached this app's files yet. Add the widget to your Home Screen; if this stays, send a screenshot of this card and of the widget.",
+                      systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(.orange)
+            }
+            Text(AppGroup.report)
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     // MARK: Actions
 
     private func reload() {
         items = MediaStore.allItems()
+        MediaStore.leaveNote(from: "app")
+        widgetSeen = MediaStore.noteDate(from: "widget")
     }
 
     private func finishChanges() {

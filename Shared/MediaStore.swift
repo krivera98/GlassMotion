@@ -5,20 +5,41 @@ import UniformTypeIdentifiers
 
 /// The App Group shared by the app and the widget.
 ///
-/// Built with Xcode, it is APP_GROUP_ID from project.yml (the `AppGroupID` Info.plist key).
-/// Sideloading tools such as Impactor re-sign the app with your Apple ID and usually give
-/// the group a new name, so when the built-in name doesn't work, the name is read from the
-/// provisioning profile the tool put in the app (embedded.mobileprovision).
+/// Sideloading tools such as Impactor re-sign the app with your Apple ID and give the group
+/// a new name, written into the signing profile they put in each bundle
+/// (embedded.mobileprovision). That name is tried first; the built-in one from project.yml
+/// (the `AppGroupID` Info.plist key) is used when the app was built and signed in Xcode.
+/// A group only counts if its folder can really be written to.
 enum AppGroup {
-    static let identifier: String = {
-        let builtIn = Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String
-        let candidates = [builtIn].compactMap { $0 } + provisionedGroups()
-        return candidates.first(where: isUsable) ?? builtIn ?? "group.com.example.glassmotion"
+    enum Source: String {
+        case profile = "signing profile"
+        case builtIn = "built in"
+        case none = "none usable"
+    }
+
+    static let builtIn = Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String
+    static let profileGroups = provisionedGroups()
+
+    static let resolved: (identifier: String?, source: Source) = {
+        for group in profileGroups where isUsable(group) { return (group, .profile) }
+        if let builtIn, isUsable(builtIn) { return (builtIn, .builtIn) }
+        return (nil, .none)
     }()
 
+    static var identifier: String? { resolved.identifier }
+
     private static func isUsable(_ group: String) -> Bool {
-        !group.contains("*")
-            && FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil
+        guard !group.contains("*"),
+              let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { return false }
+        let probe = url.appendingPathComponent(".write-test-\(UUID().uuidString)")
+        do {
+            try Data().write(to: probe)
+            try? FileManager.default.removeItem(at: probe)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// App Groups listed in this bundle's signing profile. The profile is a signed
@@ -35,6 +56,17 @@ enum AppGroup {
               let groups = entitlements["com.apple.security.application-groups"] as? [String]
         else { return [] }
         return groups
+    }
+
+    /// What this bundle (app or widget) sees, for the troubleshooting text.
+    static var report: String {
+        let hasProfile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil
+        return [
+            "Using: \(identifier ?? "none") (\(resolved.source.rawValue))",
+            "Profile groups: \(hasProfile ? (profileGroups.isEmpty ? "none" : profileGroups.joined(separator: ", ")) : "no profile")",
+            "Built in: \(builtIn ?? "none")",
+            "Bundle: \(Bundle.main.bundleIdentifier ?? "?")",
+        ].joined(separator: "\n")
     }
 }
 
@@ -68,12 +100,31 @@ enum MediaStoreError: LocalizedError {
 /// Media/<uuid>/item.json and Media/<uuid>/frame_000.png, frame_001.png, ...
 enum MediaStore {
     static var groupContainerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier)
+        AppGroup.identifier.flatMap {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
     }
 
-    /// False when the App Group entitlement is missing; the app shows a warning then,
+    /// False when no App Group can be written to; the app shows a warning then,
     /// because the widget would not see anything.
     static var isAppGroupAvailable: Bool { groupContainerURL != nil }
+
+    // MARK: Connection check
+
+    /// The app and the widget each leave a note in the shared folder. If one can read the
+    /// other's note, they share the folder, and the widget can see the media.
+    static func leaveNote(from side: String) {
+        let text = "\(Date().timeIntervalSince1970)\n\(AppGroup.report)"
+        try? text.write(to: rootURL.appendingPathComponent("seen-\(side).txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// When the other side last left its note here, or nil if it never did.
+    static func noteDate(from side: String) -> Date? {
+        guard let text = try? String(contentsOf: rootURL.appendingPathComponent("seen-\(side).txt"), encoding: .utf8),
+              let first = text.split(separator: "\n").first,
+              let seconds = Double(first) else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
 
     static var rootURL: URL {
         let base = groupContainerURL
