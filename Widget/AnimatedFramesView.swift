@@ -17,12 +17,13 @@ struct AnimatedFramesView: View {
     /// Seconds for one loop.
     let period: TimeInterval
     let fill: Bool
+    var look: WidgetLook = .color
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 ForEach(frames.indices, id: \.self) { index in
-                    FrameView(image: frames[index], fill: fill)
+                    FrameView(image: frames[index], fill: fill, look: look)
                         .mask(
                             FrameSliceMask(
                                 index: index,

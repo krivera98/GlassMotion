@@ -44,6 +44,37 @@ enum MediaSizing: String, AppEnum {
     ]
 }
 
+/// Color keeps the picture's colors on a Clear or Tinted (Liquid Glass) Home Screen; Glass
+/// lets iOS tint it like the rest of the Home Screen. Both look the same on the Default
+/// Home Screen, where widgets can't be see-through.
+enum WidgetLook: String, AppEnum {
+    case color
+    case glass
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Style"
+    static let caseDisplayRepresentations: [WidgetLook: DisplayRepresentation] = [
+        .color: "Color",
+        .glass: "Glass",
+    ]
+
+    /// How images draw on a Clear or Tinted Home Screen.
+    var imageRendering: WidgetAccentedRenderingMode {
+        self == .glass ? .accentedDesaturated : .fullColor
+    }
+}
+
+/// Options for the Sky Above You widget.
+struct SkyWidgetIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Sky Map Options"
+    static let description = IntentDescription("Choose how the sky map looks.")
+
+    @Parameter(title: "Style", default: .color)
+    var look: WidgetLook
+
+    @Parameter(title: "Labels", default: true)
+    var showLabels: Bool
+}
+
 struct SelectMediaIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose Media"
     static let description = IntentDescription("Pick the GIF, video or photo this widget shows.")
@@ -56,4 +87,7 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
 
     @Parameter(title: "Animate", default: true)
     var animate: Bool
+
+    @Parameter(title: "Style", default: .color)
+    var look: WidgetLook
 }

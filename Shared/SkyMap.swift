@@ -121,15 +121,20 @@ enum SkyPainter {
         }
     }
 
-    static func draw(_ scene: SkyScene, in context: inout GraphicsContext, size: CGSize, showLabels: Bool) {
+    /// With `transparent`, no black sky or background specks: just the stars, paths and
+    /// bodies, for the Glass style.
+    static func draw(_ scene: SkyScene, in context: inout GraphicsContext, size: CGSize,
+                     showLabels: Bool, transparent: Bool = false) {
         let unit = min(size.width, size.height) / 360  // 1 at a 360-point-wide map
         let projection = Projection(
             center: CGPoint(x: size.width / 2, y: size.height / 2),
             radius: max(size.width, size.height) * 0.46
         )
 
-        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-        drawDust(in: &context, size: size, unit: unit)
+        if !transparent {
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+            drawDust(in: &context, size: size, unit: unit)
+        }
 
         // Horizon
         let horizon = Path(ellipseIn: CGRect(
@@ -282,18 +287,21 @@ enum SkyPainter {
     }
 }
 
-/// The sky map as an image, so it keeps its colors on a tinted or clear (Liquid Glass)
-/// Home Screen, like the GIF widget does.
+/// The sky map as an image. In color it keeps its colors on a Clear or Tinted (Liquid
+/// Glass) Home Screen, like the GIF widget. As glass it has no background, and iOS draws
+/// the stars and paths in the Home Screen's glass tint over the wallpaper.
 struct SkyMapImage: View {
     let scene: SkyScene
     var showLabels = true
+    var glass = false
 
     var body: some View {
         GeometryReader { geometry in
-            Image(size: geometry.size, opaque: true) { context in
-                SkyPainter.draw(scene, in: &context, size: geometry.size, showLabels: showLabels)
+            Image(size: geometry.size, opaque: !glass) { context in
+                SkyPainter.draw(scene, in: &context, size: geometry.size,
+                                showLabels: showLabels, transparent: glass)
             }
-            .widgetAccentedRenderingMode(.fullColor)
+            .widgetAccentedRenderingMode(glass ? .accented : .fullColor)
         }
     }
 }

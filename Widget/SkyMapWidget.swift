@@ -6,7 +6,7 @@ struct SkyMapWidget: Widget {
     let kind = "SkyMapWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: SkyProvider()) { entry in
+        AppIntentConfiguration(kind: kind, intent: SkyWidgetIntent.self, provider: SkyProvider()) { entry in
             SkyWidgetView(entry: entry)
         }
         .configurationDisplayName("Sky Above You")
@@ -19,9 +19,11 @@ struct SkyMapWidget: Widget {
 struct SkyEntry: TimelineEntry {
     let date: Date
     let scene: SkyScene?
+    var look: WidgetLook = .color
+    var showLabels = true
 }
 
-struct SkyProvider: TimelineProvider {
+struct SkyProvider: AppIntentTimelineProvider {
     /// Entries this far apart: planets barely move, and the satellite paths are drawn
     /// whole, so their dots stepping every 10 minutes is fine.
     private let step: TimeInterval = 600
@@ -32,28 +34,27 @@ struct SkyProvider: TimelineProvider {
         SkyEntry(date: .now, scene: SkyScene.make(date: .now, observer: Observer(latitude: 40, longitude: -74), satellites: []))
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (SkyEntry) -> Void) {
+    func snapshot(for configuration: SkyWidgetIntent, in context: Context) async -> SkyEntry {
         let observer = SkyStore.savedObserver() ?? Observer(latitude: 40, longitude: -74)
-        completion(SkyEntry(date: .now, scene: SkyScene.make(date: .now, observer: observer,
-                                                             satellites: SkyStore.cachedSatellites())))
+        return SkyEntry(date: .now,
+                        scene: SkyScene.make(date: .now, observer: observer, satellites: SkyStore.cachedSatellites()),
+                        look: configuration.look, showLabels: configuration.showLabels)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<SkyEntry>) -> Void) {
-        Task {
-            let fresh = await WidgetLocation().current()
-            if let fresh { SkyStore.save(fresh) }
-            let observer = fresh ?? SkyStore.savedObserver()
-            let satellites = await SkyStore.refreshSatellitesIfNeeded()
-            let now = Date()
-            let count = Int(refresh / step) + 1
-            let entries = (0..<count).map { index -> SkyEntry in
-                let date = now.addingTimeInterval(Double(index) * step)
-                return SkyEntry(date: date, scene: observer.map {
-                    SkyScene.make(date: date, observer: $0, satellites: satellites)
-                })
-            }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(refresh))))
+    func timeline(for configuration: SkyWidgetIntent, in context: Context) async -> Timeline<SkyEntry> {
+        let fresh = await WidgetLocation().current()
+        if let fresh { SkyStore.save(fresh) }
+        let observer = fresh ?? SkyStore.savedObserver()
+        let satellites = await SkyStore.refreshSatellitesIfNeeded()
+        let now = Date()
+        let count = Int(refresh / step) + 1
+        let entries = (0..<count).map { index -> SkyEntry in
+            let date = now.addingTimeInterval(Double(index) * step)
+            return SkyEntry(date: date,
+                            scene: observer.map { SkyScene.make(date: date, observer: $0, satellites: satellites) },
+                            look: configuration.look, showLabels: configuration.showLabels)
         }
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(refresh)))
     }
 }
 
@@ -102,7 +103,9 @@ struct SkyWidgetView: View {
     var body: some View {
         Group {
             if let scene = entry.scene {
-                SkyMapImage(scene: scene, showLabels: family != .systemSmall)
+                SkyMapImage(scene: scene,
+                            showLabels: entry.showLabels && family != .systemSmall,
+                            glass: entry.look == .glass)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "location.circle")
@@ -114,6 +117,14 @@ struct SkyWidgetView: View {
                 .padding()
             }
         }
-        .containerBackground(for: .widget) { Color.black }
+        .containerBackground(for: .widget) {
+            // Removed by iOS on a Clear or Tinted Home Screen. On the Default one the
+            // Glass style gets a soft gray gradient instead of black.
+            if entry.look == .glass {
+                LinearGradient(colors: [Color(white: 0.16), Color(white: 0.06)], startPoint: .top, endPoint: .bottom)
+            } else {
+                Color.black
+            }
+        }
     }
 }

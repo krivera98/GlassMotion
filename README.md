@@ -13,9 +13,13 @@ tinted or clear look (iOS 26).
 - **Widget:** small, medium, large and extra large (iPad). Touch and hold the widget, then
   tap **Edit Widget** to choose the media, *Fill* or *Fit*, and whether it animates.
   Add several widgets to show different GIFs.
-- **Liquid Glass:** every image uses `.widgetAccentedRenderingMode(.fullColor)`. Without
-  it, tinted and clear modes turn widget pictures into a washed-out single color. In those
-  modes iOS replaces the black background with glass, and the picture stays in color.
+- **Liquid Glass:** each widget has a **Style** option in Edit Widget. **Color** (the
+  default) keeps full colors on a Clear or Tinted Home Screen, using
+  `.widgetAccentedRenderingMode(.fullColor)`; without it iOS turns widget pictures into
+  a washed-out single color. **Glass** lets iOS tint the widget like the rest of the Home
+  Screen; the sky map then drops its black sky, so the stars and paths float on the
+  wallpaper. iOS only applies glass on a Clear or Tinted Home Screen (Edit > Customize);
+  on the Default one, widgets can't be see-through and both styles look alike.
 
 ## Sky Above You
 

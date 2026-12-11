@@ -30,6 +30,7 @@ struct MediaEntry: TimelineEntry {
     let frames: [UIImage]
     let animate: Bool
     let fill: Bool
+    var look: WidgetLook = .color
     /// Shown when there is nothing to display, to tell a missing App Group from an empty library.
     var diagnostics: String = ""
 }
@@ -60,6 +61,7 @@ struct MediaProvider: AppIntentTimelineProvider {
             frames: frames,
             animate: configuration.animate,
             fill: configuration.sizing == .fill,
+            look: configuration.look,
             diagnostics: diagnostics()
         )
     }
@@ -101,9 +103,9 @@ struct MediaWidgetView: View {
             .padding()
         } else if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,
                   ClockHandRotation.isAvailable {
-            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: entry.fill)
+            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: entry.fill, look: entry.look)
         } else {
-            FrameView(image: entry.frames[0], fill: entry.fill)
+            FrameView(image: entry.frames[0], fill: entry.fill, look: entry.look)
         }
     }
 }
@@ -112,14 +114,16 @@ struct MediaWidgetView: View {
 struct FrameView: View {
     let image: UIImage
     let fill: Bool
+    var look: WidgetLook = .color
 
     var body: some View {
         GeometryReader { geometry in
             Image(uiImage: image)
                 .resizable()
-                // The key line for Liquid Glass: without it, tinted and clear Home Screen
-                // modes turn the picture into a washed-out monochrome tint.
-                .widgetAccentedRenderingMode(.fullColor)
+                // The key line for Liquid Glass: with .fullColor (the Color style) the
+                // picture keeps its colors on a Clear or Tinted Home Screen; the Glass
+                // style lets iOS tint it like the other widgets.
+                .widgetAccentedRenderingMode(look.imageRendering)
                 .aspectRatio(contentMode: fill ? .fill : .fit)
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
