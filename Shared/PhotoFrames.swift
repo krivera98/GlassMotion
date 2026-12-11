@@ -119,7 +119,9 @@ struct PhotoFrameView<Photo: View>: View {
         let slot = CGRect(x: border, y: border, width: cardWidth - border * 2,
                           height: (cardWidth - border * 2) / slotAspect)
         let card = CGSize(width: cardWidth, height: slot.maxY + border)
-        let backs: [(angle: Double, dx: CGFloat, dy: CGFloat)] = [(8, 5, -3), (-6, -6, 2)]
+        // On wide widgets the photos underneath fan out to the sides.
+        let spread = size.width > size.height * 1.6 ? size.width * 0.17 / unit : 0
+        let backs: [(angle: Double, dx: CGFloat, dy: CGFloat)] = [(8, 5 + spread, -3), (-6, -6 - spread, 2)]
         ZStack {
             ForEach(0..<backs.count, id: \.self) { index in
                 let back = backs[index]

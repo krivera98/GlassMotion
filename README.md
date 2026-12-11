@@ -23,9 +23,10 @@ tinted or clear look (iOS 26).
 
 ## Sky Above You
 
-The **Sky** tab and the **Sky Above You** widget draw the sky over where you are, with
-north at the top, the point straight overhead in the middle and the horizon as a faint
-circle (dimmed parts are below it):
+The **Sky** tab and the **Sky Above You** widget draw the sky over where you are as a
+dome seen from inside: you stand in the middle facing south (north in the southern
+hemisphere) and look up, so the horizon curves round you, the dome's ribs meet overhead,
+and things rise on the left, arc over and set on the right.
 
 - **Planets, the Sun and the Moon**, with dotted paths for the next 24 hours. As the sky
   turns, these form rings around the pole star.
@@ -69,6 +70,31 @@ the frames in turn (`Widget/AnimatedFramesView.swift`).
   animated items get lower resolution than still photos. A 6-second GIF plays at about
   5 frames a second.
 - iOS may pause widget animation in Low Power Mode or when the screen dims.
+
+## Frames
+
+In Edit Widget, the GIF & Video widget can put the picture in a **Taped Polaroid**,
+**Pinned Polaroid** (blue push pins), **Photo Stack** (old prints underneath), **Film
+Strip** or the back of a **Camera**. Wide widgets show two polaroids or three film frames,
+each playing from a different point. **Background** picks what's behind the frame on the
+Default Home Screen (dark, light or cork board). On the Clear or Tinted Home Screen, iOS
+removes the background, so the frame sits right on the glass. **Widget Frames** in the
+Media tab previews them all with your own pictures.
+
+## Pass
+
+The **Pass** tab and the **Pass** widget (medium size) show:
+
+- **Movie Ticket**: your last film logged on Letterboxd (from your profile's public RSS
+  feed), with its poster, rating, a ticket number and a QR code to the review. Or type a
+  film in.
+- **Library Card**: what you're reading, from your public Goodreads shelves, with your last
+  reads stamped below. Fable doesn't share reading lists outside its app, so Fable books
+  are typed in.
+- **Boarding Pass**: your next flight, found in your calendar (events like "Flight to
+  Austin (AA 1234)", which airline emails and Gmail add), or typed in. The plane moves
+  along the route from when the countdown starts until departure; the widget moves it
+  every 15 minutes and the countdown runs live.
 
 ## Sideload it with Impactor (no Mac needed)
 
@@ -128,6 +154,13 @@ check that both targets list the same App Group under Signing & Capabilities.
 | `App/SkyWidgetDesigner.swift` | Map Widget designer: style, labels, preview |
 | `Shared/SkyWidgetSettings.swift` | Widget look saved by the designer |
 | `Widget/SkyMapWidget.swift` | Sky Above You widget |
+| `Shared/PhotoFrames.swift` | Polaroid, photo stack, film strip and camera frames |
+| `App/FrameGallery.swift` | Frame previews in the Media tab |
+| `Shared/PassStore.swift` | Saved passes, QR codes and barcodes |
+| `Shared/PassCards.swift` | Movie ticket, library card and boarding pass designs |
+| `App/PassFeeds.swift` | Letterboxd and Goodreads feeds, flight from Calendar |
+| `App/PassView.swift` | Pass tab and its editors |
+| `Widget/PassWidget.swift` | Pass widget |
 
 ## Credits
 

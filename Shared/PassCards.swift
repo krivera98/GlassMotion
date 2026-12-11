@@ -176,7 +176,7 @@ struct LibraryCardView: View {
 
     private var rows: [(date: Date?, text: String, isDue: Bool)] {
         var rows: [(Date?, String, Bool)] = [(card.dueDate, card.borrower, true)]
-        rows += card.history.prefix(3).map { ($0.date, $0.text, false) }
+        rows += card.history.prefix(3).map { entry -> (Date?, String, Bool) in (entry.date, entry.text, false) }
         while rows.count < 4 { rows.append((nil, "", false)) }
         return rows.map { (date: $0.0, text: $0.1, isDue: $0.2) }
     }
