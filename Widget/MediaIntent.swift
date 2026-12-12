@@ -33,6 +33,49 @@ struct MediaQuery: EntityQuery {
     }
 }
 
+/// A bulletin board made in the app.
+struct BoardEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Board"
+    static let defaultQuery = BoardQuery()
+
+    let id: UUID
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+
+    init(_ board: Board) {
+        id = board.id
+        name = board.name
+    }
+}
+
+struct BoardQuery: EntityQuery {
+    func entities(for identifiers: [UUID]) async throws -> [BoardEntity] {
+        identifiers.compactMap { BoardStore.load($0) }.map(BoardEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [BoardEntity] {
+        BoardStore.all().map(BoardEntity.init)
+    }
+
+    func defaultResult() async -> BoardEntity? {
+        BoardStore.all().first.map(BoardEntity.init)
+    }
+}
+
+/// Whether the board's cork and frame show, or only what's pinned to it, floating on the glass.
+enum BoardBackdropChoice: String, AppEnum {
+    case board, none
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Background"
+    static let caseDisplayRepresentations: [BoardBackdropChoice: DisplayRepresentation] = [
+        .board: "Cork and Frame",
+        .none: "Just the Pinned Things",
+    ]
+}
+
 enum MediaSizing: String, AppEnum {
     case fill
     case fit
@@ -137,11 +180,12 @@ enum FrameBackdropChoice: String, AppEnum {
 
 /// What the widget shows.
 enum WidgetContent: String, AppEnum {
-    case media, sky, pass
+    case media, sky, pass, board
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
     static let caseDisplayRepresentations: [WidgetContent: DisplayRepresentation] = [
         .media: "Photo, GIF or Video",
+        .board: "Bulletin Board",
         .sky: "Sky Map",
         .pass: "Pass",
     ]
@@ -212,6 +256,12 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
     @Parameter(title: "Pass", default: .movie)
     var pass: PassKindChoice
 
+    @Parameter(title: "Board")
+    var board: BoardEntity?
+
+    @Parameter(title: "Board Background", default: .board)
+    var boardBackdrop: BoardBackdropChoice
+
     @Parameter(title: "Map Style", default: .app)
     var skyLook: SkyLookChoice
 
@@ -236,6 +286,15 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
                 Summary("Show \(\.$content)") {
                     \.$skyLook
                     \.$labels
+                    \.$colors
+                    \.$font
+                }
+            }
+            Case(.board) {
+                Summary("Show \(\.$content)") {
+                    \.$board
+                    \.$boardBackdrop
+                    \.$look
                     \.$colors
                     \.$font
                 }

@@ -17,10 +17,24 @@ struct GlassMotionWidget: Widget {
             GlassWidgetView(entry: entry)
         }
         .configurationDisplayName("GlassMotion")
-        .description("A photo, GIF or video in a frame, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .description("A photo, GIF or video in a frame, a bulletin board, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
+        .supportedFamilies(Self.families)
         // Edge to edge: no padding around the picture.
         .contentMarginsDisabled()
+    }
+}
+
+extension GlassMotionWidget {
+    /// The sizes offered when adding the widget. iOS 27 adds an extra large size on iPhone,
+    /// a whole Home Screen page standing up. The build's SDK predates it and marks it as
+    /// visionOS only, so it's reached through its raw value, and only on iOS 27 or later.
+    static var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+        if #available(iOS 27.0, *), let portrait = WidgetFamily(rawValue: 4),
+           String(describing: portrait).contains("Portrait") {
+            families.append(portrait)
+        }
+        return families
     }
 }
 
@@ -28,6 +42,7 @@ enum GlassEntryContent {
     case media(MediaEntry)
     case sky(SkyEntry)
     case pass(PassEntry)
+    case board(BoardEntry)
 }
 
 struct GlassEntry: TimelineEntry {
@@ -43,6 +58,7 @@ struct GlassWidgetView: View {
         case .media(let media): MediaWidgetView(entry: media)
         case .sky(let sky): SkyWidgetView(entry: sky)
         case .pass(let pass): PassWidgetView(entry: pass)
+        case .board(let board): BoardWidgetView(entry: board)
         }
     }
 }
@@ -63,6 +79,8 @@ struct GlassProvider: AppIntentTimelineProvider {
         case .pass:
             let entry = await passEntries(configuration, family: context.family, count: 1).first ?? PassTimeline.placeholder()
             return GlassEntry(date: .now, content: .pass(entry))
+        case .board:
+            return GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))
         }
     }
 
@@ -88,7 +106,17 @@ struct GlassProvider: AppIntentTimelineProvider {
             let list = await passEntries(configuration, family: context.family, count: 1)
             return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .pass($0)) },
                             policy: .after(.now.addingTimeInterval(6 * 3600)))
+        case .board:
+            // Redrawn when the app saves the board or something on it is tapped.
+            return Timeline(entries: [GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))],
+                            policy: .never)
         }
+    }
+
+    private func boardEntry(_ configuration: SelectMediaIntent, _ context: Context) async -> BoardEntry {
+        await BoardTimeline.entry(board: configuration.board, size: context.displaySize, look: configuration.look,
+                                  bare: configuration.boardBackdrop == .none, color: configuration.colors.theme,
+                                  font: configuration.font.theme)
     }
 
     private func passEntries(_ configuration: SelectMediaIntent, family: WidgetFamily, count: Int) async -> [PassEntry] {

@@ -44,7 +44,9 @@ enum PassTimeline {
         let size: PassSize = switch family {
         case .systemSmall: .small
         case .systemLarge, .systemExtraLarge: .large
-        default: .medium
+        case .systemMedium: .medium
+        // iOS 27's tall extra large size.
+        default: family.rawValue == 4 ? .large : .medium
         }
         let movieStyle = passes.movieStyle.themed(color, font)
         let libraryStyle = passes.libraryStyle.themed(color, font)

@@ -79,6 +79,15 @@ struct ContentView: View {
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
                     }
 
+                    NavigationLink {
+                        BoardsView()
+                    } label: {
+                        Label("Bulletin Boards", systemImage: "pin")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                    }
+
                     howToAddWidget
                     widgetConnection
                 }
