@@ -145,7 +145,7 @@ enum BoardAttachment: String, Codable, CaseIterable, Identifiable {
 
 struct BoardItem: Codable, Identifiable, Equatable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case instant, print, strip, note, card, swatch, ticket, decoration
+        case instant, print, strip, note, drawing, card, swatch, ticket, decoration
 
         var id: String { rawValue }
 
@@ -155,6 +155,7 @@ struct BoardItem: Codable, Identifiable, Equatable {
             case .print: "Photo Print"
             case .strip: "Photo Booth Strip"
             case .note: "Sticky Note"
+            case .drawing: "Drawing"
             case .card: "Card"
             case .swatch: "Paint Chip"
             case .ticket: "Ticket Stub"
@@ -168,6 +169,7 @@ struct BoardItem: Codable, Identifiable, Equatable {
             case .print: "photo.on.rectangle"
             case .strip: "rectangle.split.1x2"
             case .note: "note.text"
+            case .drawing: "scribble.variable"
             case .card: "text.quote"
             case .swatch: "paintpalette"
             case .ticket: "ticket"
@@ -184,6 +186,7 @@ struct BoardItem: Codable, Identifiable, Equatable {
             case .print: .pin
             case .strip: .tack
             case .note: .none
+            case .drawing: .tape
             case .card: .tack
             case .swatch: .tack
             case .ticket: .pin
@@ -238,6 +241,7 @@ struct BoardItem: Codable, Identifiable, Equatable {
         case .print: portrait ? CGSize(width: 84, height: 84 * 1.303) : CGSize(width: 120, height: 120 * 0.697)
         case .strip: BoardItem.stripSize(width: 44, count: max(photos.count, 1))
         case .note: CGSize(width: 86, height: 86)
+        case .drawing: CGSize(width: 96, height: 96)
         case .card: CGSize(width: 124, height: 82)
         case .swatch: CGSize(width: 62, height: 92)
         case .ticket: CGSize(width: 118, height: 50)
@@ -334,6 +338,8 @@ struct Board: Codable, Identifiable, Equatable {
     var items: [BoardItem] = []
     /// For each shape, where each item sits, by item id.
     var layouts: [String: [String: BoardPlacement]] = [:]
+    /// What the widget is in the middle of: a menu open, something picked, something moving.
+    var interaction: BoardInteraction?
 
     func item(_ id: UUID) -> BoardItem? { items.first { $0.id == id } }
 
@@ -581,6 +587,21 @@ enum BoardStore {
         }
     }
 
+    /// Any other file for a board (a drawing's strokes, say); returns its name.
+    static func addFile(_ data: Data, extension ext: String, to board: UUID) -> String? {
+        let name = UUID().uuidString + "." + ext
+        do {
+            try data.write(to: folder(for: board).appendingPathComponent(name), options: .atomic)
+            return name
+        } catch {
+            return nil
+        }
+    }
+
+    static func fileData(_ name: String, board: UUID) -> Data? {
+        try? Data(contentsOf: folder(for: board).appendingPathComponent(name))
+    }
+
     /// A board photo, decoded only as large as it will be drawn, to keep the widget within
     /// its memory allowance.
     static func photo(_ name: String, board: UUID, maxPixels: CGFloat) -> UIImage? {
@@ -602,44 +623,6 @@ enum BoardStore {
         for file in files where file != "board.json" && !used.contains(file) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(file))
         }
-    }
-
-    // MARK: Taps from the widget
-
-    /// A tap on an item: one under others comes to the top; one already on top shows its next
-    /// photo or, if it has just the one, tilts the other way.
-    static func tap(board id: UUID, item itemID: UUID, shape: BoardShape) {
-        guard var board = load(id), let index = board.items.firstIndex(where: { $0.id == itemID }) else { return }
-        let top = board.stacked(on: shape).last?.item.id
-        if top != itemID {
-            board.bringToFront(itemID, on: shape)
-        } else if board.items[index].photos.count > 1 && board.items[index].kind != .strip {
-            board.items[index].shown = (board.items[index].shown + 1) % board.items[index].photos.count
-        } else {
-            var placement = board.placement(of: board.items[index], on: shape)
-            placement.angle = placement.angle == 0 ? 4 : -placement.angle
-            board.setPlacement(placement, of: itemID, on: shape)
-        }
-        save(board, reload: false)
-    }
-
-    /// Ticks a line of a checklist note, or unticks it.
-    static func toggle(board id: UUID, item itemID: UUID, line: Int) {
-        guard var board = load(id), let index = board.items.firstIndex(where: { $0.id == itemID }) else { return }
-        if let at = board.items[index].done.firstIndex(of: line) {
-            board.items[index].done.remove(at: at)
-        } else {
-            board.items[index].done.append(line)
-        }
-        save(board, reload: false)
-    }
-
-    /// A tap on the frame: the top item goes to the bottom of the pile, so you can leaf
-    /// through things that overlap.
-    static func cycle(board id: UUID, shape: BoardShape) {
-        guard var board = load(id), let top = board.stacked(on: shape).last?.item else { return }
-        board.sendToBack(top.id, on: shape)
-        save(board, reload: false)
     }
 }
 

@@ -228,6 +228,7 @@ struct BoardItemView: View {
         case .print: printed
         case .strip: strip
         case .note: note
+        case .drawing: drawing
         case .card: card
         case .swatch: swatch
         case .ticket: ticket
@@ -342,6 +343,27 @@ struct BoardItemView: View {
                 .offset(x: row.minX, y: row.minY)
             }
         }
+    }
+
+    /// A drawing on a sheet of note paper.
+    private var drawing: some View {
+        ZStack {
+            Rectangle().fill(item.paper.color)
+            LinearGradient(colors: [.clear, .black.opacity(0.08)], startPoint: UnitPoint(x: 0.5, y: 0.7), endPoint: .bottom)
+            if let picture = photos.first {
+                Image(uiImage: picture)
+                    .resizable()
+                    .widgetAccentedRenderingMode(rendering)
+                    .scaledToFit()
+                    .padding(size.width * 0.04)
+            } else {
+                Image(systemName: "scribble.variable")
+                    .font(.system(size: size.width * 0.3))
+                    .foregroundStyle(item.paper.ink.opacity(0.35))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .paperShadow(unit, lifted: true)
     }
 
     private var card: some View {

@@ -18,17 +18,45 @@ final class BoardPhotoCache {
 
 // MARK: - Boards
 
+/// A board to open, and what a widget link asked for when it opened it.
+struct BoardRoute: Hashable {
+    let id: UUID
+    var request: BoardLink.Request?
+    var token = UUID()
+}
+
 struct BoardsView: View {
+    @Binding var request: BoardLink.Request?
     @State private var boards: [Board] = []
     @State private var cache = BoardPhotoCache()
+    @State private var path: [BoardRoute] = []
 
     var body: some View {
+        NavigationStack(path: $path) {
+            list
+                .navigationDestination(for: BoardRoute.self) { route in
+                    if let board = BoardStore.load(route.id) {
+                        BoardEditor(board: board, request: route.request)
+                    } else {
+                        ContentUnavailableView("Board not found", systemImage: "pin.slash")
+                    }
+                }
+        }
+        .onAppear(perform: openRequest)
+        .onChange(of: request) { _, _ in openRequest() }
+    }
+
+    private func openRequest() {
+        guard let request else { return }
+        path = [BoardRoute(id: request.board, request: request)]
+        self.request = nil
+    }
+
+    private var list: some View {
         List {
             Section {
                 ForEach(boards) { board in
-                    NavigationLink {
-                        BoardEditor(board: board)
-                    } label: {
+                    NavigationLink(value: BoardRoute(id: board.id)) {
                         HStack(spacing: 14) {
                             BoardView(board: board, shape: .large, photos: { cache.images(for: $0, board: board.id) })
                                 .frame(width: 364, height: 382)
@@ -56,7 +84,7 @@ struct BoardsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Put one on your Home Screen: add the GlassMotion widget in any size, touch and hold it, tap Edit Widget and set Show to Bulletin Board.")
-                    Text("In the widget, tap anything to bring it to the top of the pile; tap it again to see its next photo. Tap a line on a checklist note to tick it off. Tap the frame to send the top thing to the back.")
+                    Text("In the widget, tap an empty spot on the board to add a note, a drawing or a decoration there. Tap something on the board to move it, spin it, bring it to the front, edit it or take it off. Tap a line on a checklist note to tick it off, and the frame to send the top thing to the back.")
                 }
             }
         }
@@ -69,6 +97,12 @@ struct BoardsView: View {
 
 struct BoardEditor: View {
     @State var board: Board
+    /// What the widget link that opened this asked for.
+    var request: BoardLink.Request?
+    @State private var handledRequest = false
+    /// The drawing being drawn, and whether it was just added (so Cancel takes it off again).
+    @State private var drawing: UUID?
+    @State private var drawingIsNew = false
     @State private var shape: BoardShape = .large
     @State private var selected: UUID?
     @State private var start: BoardPlacement?
@@ -141,6 +175,23 @@ struct BoardEditor: View {
                 }
             }
         }
+        .onAppear {
+            guard !handledRequest else { return }
+            handledRequest = true
+            // The widget may have changed the board since the list loaded it.
+            if let fresh = BoardStore.load(board.id) { board = fresh }
+            board.interaction = nil
+            if let request { handle(request) }
+        }
+        .sheet(item: Binding(get: { drawing.map(EditTarget.init) }, set: { drawing = $0?.id })) { target in
+            if let index = board.items.firstIndex(where: { $0.id == target.id }) {
+                DrawingEditorSheet(item: $board.items[index], boardID: board.id) { saved in
+                    if !saved && drawingIsNew { board.remove(target.id) }
+                    drawingIsNew = false
+                    drawing = nil
+                }
+            }
+        }
         // Saved a moment after the last change, so dragging doesn't write on every frame.
         .task(id: board) {
             try? await Task.sleep(for: .milliseconds(500))
@@ -206,7 +257,7 @@ struct BoardEditor: View {
                     .position(frame.center)
                     .onTapGesture(count: 2) {
                         selected = entry.item.id
-                        editing = entry.item.id
+                        open(entry.item.id)
                     }
                     .onTapGesture {
                         selected = entry.item.id
@@ -261,7 +312,7 @@ struct BoardEditor: View {
 
     private var toolbar: some View {
         HStack(spacing: 0) {
-            toolButton("Edit", "pencil") { editing = selected }
+            toolButton("Edit", "pencil") { if let selected { open(selected) } }
             toolButton("To Front", "square.3.layers.3d.top.filled") {
                 if let selected { board.bringToFront(selected, on: shape) }
             }
@@ -315,7 +366,7 @@ struct BoardEditor: View {
                 }
             }
             Section("Paper") {
-                ForEach([BoardItem.Kind.note, .card, .swatch, .ticket]) { kind in
+                ForEach([BoardItem.Kind.note, .drawing, .card, .swatch, .ticket]) { kind in
                     Button {
                         add(newPaper(kind))
                     } label: {
@@ -348,6 +399,8 @@ struct BoardEditor: View {
     private func newPaper(_ kind: BoardItem.Kind) -> BoardItem {
         var item = BoardItem(kind: kind)
         switch kind {
+        case .drawing:
+            item.paper = .white
         case .note:
             item.text = "note to self"
             item.paper = NotePaper.allCases.filter { $0 != .white && $0 != .kraft }.randomElement() ?? .yellow
@@ -368,7 +421,48 @@ struct BoardEditor: View {
     private func add(_ item: BoardItem) {
         board.add(item)
         selected = item.id
-        if item.kind.takesText { editing = item.id }
+        if item.kind == .drawing {
+            drawingIsNew = true
+            drawing = item.id
+        } else if item.kind.takesText {
+            editing = item.id
+        }
+    }
+
+    /// Opens the editor that suits the item: the drawing canvas or the item's settings.
+    private func open(_ id: UUID) {
+        if board.item(id)?.kind == .drawing {
+            drawingIsNew = false
+            drawing = id
+        } else {
+            editing = id
+        }
+    }
+
+    /// A link from the widget: add a note or drawing where the board was tapped, or edit
+    /// something.
+    private func handle(_ request: BoardLink.Request) {
+        shape = request.shape
+        if let kind = request.add {
+            var item = newPaper(kind)
+            if kind == .note { item.text = "" }
+            board.add(item)
+            var placement = board.placement(of: item, on: shape)
+            placement.x = request.x
+            placement.y = request.y
+            board.setPlacement(placement, of: item.id, on: shape)
+            board.bringToFront(item.id, on: shape)
+            selected = item.id
+            if kind == .drawing {
+                drawingIsNew = true
+                drawing = item.id
+            } else {
+                editing = item.id
+            }
+        } else if let id = request.item, board.item(id) != nil {
+            selected = id
+            open(id)
+        }
     }
 
     private func addPhotos(_ selection: [PhotosPickerItem], for picking: Picking) async {

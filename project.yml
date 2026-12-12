@@ -50,6 +50,10 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: GlassMotion Board
+            CFBundleURLSchemes:
+              - glassmotion
         CFBundleDocumentTypes:
           - CFBundleTypeName: Boarding Pass
             CFBundleTypeRole: Viewer

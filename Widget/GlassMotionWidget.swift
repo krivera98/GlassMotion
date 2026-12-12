@@ -107,9 +107,11 @@ struct GlassProvider: AppIntentTimelineProvider {
             return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .pass($0)) },
                             policy: .after(.now.addingTimeInterval(6 * 3600)))
         case .board:
-            // Redrawn when the app saves the board or something on it is tapped.
-            return Timeline(entries: [GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))],
-                            policy: .never)
+            // Redrawn when the app saves the board or something on it is tapped, and when an
+            // open menu lapses.
+            let entry = await boardEntry(configuration, context)
+            return Timeline(entries: [GlassEntry(date: .now, content: .board(entry))],
+                            policy: entry.expires.map { .after($0) } ?? .never)
         }
     }
 
