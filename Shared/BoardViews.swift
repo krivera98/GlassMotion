@@ -466,7 +466,7 @@ struct AttachmentView: View {
             case .tape:
                 let length = min(size.width * 0.5, 60 * unit)
                 let k = length / 150
-                let jitter = Double(SeededRandom(seed &+ 5).next(-8...8))
+                let jitter = Double(seed % 17) - 8
                 RenderedLayer(name: seed % 2 == 0 ? "tape-1" : "tape-2", size: CGSize(width: 170 * k, height: 64 * k), rendering: rendering)
                     .rotationEffect(.degrees(jitter))
                     .position(x: size.width / 2, y: 2 * unit)
