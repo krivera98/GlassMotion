@@ -403,7 +403,7 @@ struct BoardEditor: View {
             item.paper = .white
         case .note:
             item.text = "note to self"
-            item.paper = NotePaper.allCases.filter { $0 != .white && $0 != .kraft }.randomElement() ?? .yellow
+            item.style = [PaperTemplate.sticky, .card, .kraft, .index].randomElement()?.rawValue
         case .card:
             item.text = "write something here"
             item.hand = .typewriter
@@ -514,19 +514,7 @@ struct ItemEditorSheet: View {
                         Text("Each line gets a box. Tap a line in the widget to tick it off.")
                     }
                     Section("Paper") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(NotePaper.allCases) { paper in
-                                    Circle()
-                                        .fill(paper.color)
-                                        .overlay(Circle().stroke(item.paper == paper ? Color.accentColor : Color.black.opacity(0.15),
-                                                                 lineWidth: item.paper == paper ? 3 : 1))
-                                        .frame(width: 34, height: 34)
-                                        .onTapGesture { item.paper = paper }
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
+                        PaperPicker(item: $item)
                     }
                 }
                 if item.kind == .note || item.kind == .card {
@@ -669,5 +657,47 @@ struct BoardSettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// Real papers (with their own pin or tape) and plain colors, for notes and drawings.
+struct PaperPicker: View {
+    @Binding var item: BoardItem
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(PaperTemplate.allCases) { template in
+                    let chosen = item.style == template.rawValue
+                    Group {
+                        if let image = UIImage(named: template.imageName) {
+                            Image(uiImage: image).resizable().scaledToFit()
+                        }
+                    }
+                    .frame(width: 46, height: 46)
+                    .padding(3)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(chosen ? Color.accentColor.opacity(0.18) : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? Color.accentColor : .clear, lineWidth: 2))
+                    .accessibilityLabel(template.title)
+                    .onTapGesture {
+                        item.style = template.rawValue
+                        item.attachment = .none
+                    }
+                }
+                ForEach(NotePaper.allCases) { paper in
+                    let chosen = item.style == nil && item.paper == paper
+                    Circle()
+                        .fill(paper.color)
+                        .overlay(Circle().stroke(chosen ? Color.accentColor : Color.black.opacity(0.15), lineWidth: chosen ? 3 : 1))
+                        .frame(width: 34, height: 34)
+                        .accessibilityLabel(paper.title)
+                        .onTapGesture {
+                            item.style = nil
+                            item.paper = paper
+                        }
+                }
+            }
+            .padding(.vertical, 4)
+        }
     }
 }

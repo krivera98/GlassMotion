@@ -19,7 +19,13 @@ struct DrawingEditorSheet: View {
                 GeometryReader { proxy in
                     let square = min(proxy.size.width, proxy.size.height)
                     DrawingCanvas(drawing: $drawing)
-                        .background(item.paper.color)
+                        .background {
+                            if let template = item.template, let image = UIImage(named: template.imageName) {
+                                Image(uiImage: image).resizable().scaledToFill()
+                            } else {
+                                item.paper.color
+                            }
+                        }
                         .frame(width: square, height: square)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
@@ -29,20 +35,8 @@ struct DrawingEditorSheet: View {
                 }
                 .padding(.horizontal)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(NotePaper.allCases) { paper in
-                            Circle()
-                                .fill(paper.color)
-                                .overlay(Circle().stroke(item.paper == paper ? Color.accentColor : Color.black.opacity(0.15),
-                                                         lineWidth: item.paper == paper ? 3 : 1))
-                                .frame(width: 32, height: 32)
-                                .onTapGesture { item.paper = paper }
-                        }
-                    }
+                PaperPicker(item: $item)
                     .padding(.horizontal)
-                    .padding(.vertical, 4)
-                }
 
                 Picker("Held By", selection: $item.attachment) {
                     ForEach(BoardAttachment.allCases) { Text($0.title).tag($0) }

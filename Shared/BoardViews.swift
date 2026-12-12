@@ -20,7 +20,9 @@ struct BoardView: View {
         GeometryReader { proxy in
             let geometry = BoardGeometry(size: proxy.size, frame: board.frame)
             ZStack(alignment: .topLeading) {
-                if !bare {
+                if !bare && board.frame == .natural {
+                    NaturalBoardView(size: proxy.size, border: geometry.border)
+                } else if !bare {
                     BoardSurfaceView(surface: board.surface, seed: board.id.hashValue)
                         .frame(width: geometry.inner.width, height: geometry.inner.height)
                         .clipped()
@@ -43,7 +45,11 @@ struct BoardView: View {
                         .rotationEffect(.degrees(frame.angle))
                         .position(frame.center)
                 }
-                if !bare && board.frame != .none {
+                if !bare && board.frame == .natural {
+                    NaturalBoardView(size: proxy.size, border: geometry.border)
+                        .colorMultiply(frameTint ?? .white)
+                        .mask(FrameMask(border: geometry.border).fill(style: FillStyle(eoFill: true)))
+                } else if !bare && board.frame != .none {
                     BoardFrameView(frame: board.frame, border: geometry.border, tint: frameTint, seed: board.id.hashValue)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
@@ -55,6 +61,44 @@ struct BoardView: View {
 }
 
 // MARK: - Surface and frame
+
+/// The photographed cork board (mockups/), its frame kept at the edges and its cork tiled
+/// to fill any widget shape.
+struct NaturalBoardView: View {
+    let size: CGSize
+    let border: CGFloat
+
+    /// The frame in the picture is about 42 pixels wide; a little more is kept unstretched.
+    private static let frameInImage: CGFloat = 42
+    private static let cap: CGFloat = 48
+
+    var body: some View {
+        if let image = UIImage(named: "board-cork.jpg") {
+            let k = border / Self.frameInImage
+            Image(uiImage: image)
+                .resizable(capInsets: EdgeInsets(top: Self.cap, leading: Self.cap, bottom: Self.cap, trailing: Self.cap),
+                           resizingMode: .tile)
+                .widgetAccentedRenderingMode(.fullColor)
+                .frame(width: size.width / k, height: size.height / k)
+                .scaleEffect(k, anchor: .topLeading)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .allowsHitTesting(false)
+        } else {
+            CorkBoard()
+        }
+    }
+}
+
+/// The ring a frame covers, to cut the frame out of the board picture.
+struct FrameMask: Shape {
+    let border: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addRect(rect.insetBy(dx: border, dy: border))
+        return path
+    }
+}
 
 struct BoardSurfaceView: View {
     let surface: BoardSurface
@@ -211,7 +255,7 @@ struct BoardItemView: View {
     var rendering: WidgetAccentedRenderingMode = .fullColor
 
     private var seed: UInt64 { UInt64(abs(item.id.hashValue % 100_000)) }
-    private var writing: NoteHand { hand ?? item.hand }
+    private var writingHand: NoteHand { hand ?? item.hand }
 
     var body: some View {
         ZStack {
@@ -283,27 +327,44 @@ struct BoardItemView: View {
 
     // MARK: Paper
 
+    private var ink: Color { item.template?.ink ?? item.paper.ink }
+
+    @ViewBuilder
     private var note: some View {
-        let paper = item.paper.color
-        return ZStack(alignment: .topLeading) {
-            Rectangle().fill(paper)
-            // The sticky band at the top catches the light differently, and the bottom lifts.
-            LinearGradient(colors: [.black.opacity(0.06), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.22))
-            LinearGradient(colors: [.clear, .black.opacity(0.1)], startPoint: UnitPoint(x: 0.5, y: 0.7), endPoint: .bottom)
-            if item.checklist {
-                checklist
-            } else {
-                Text(item.text)
-                    .font(writing.font(size.width * 0.15))
-                    .foregroundStyle(item.paper.ink.opacity(0.88))
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.4)
-                    .frame(width: size.width * 0.84, height: size.height * 0.8)
-                    .offset(x: size.width * 0.08, y: size.height * 0.1)
+        if let template = item.template {
+            // Real paper: its pin or tape and its shadow are in the picture.
+            ZStack(alignment: .topLeading) {
+                RenderedLayer(name: template.imageName, size: size, rendering: rendering)
+                writing
             }
+            .frame(width: size.width, height: size.height)
+        } else {
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(item.paper.color)
+                // The sticky band at the top catches the light differently, and the bottom lifts.
+                LinearGradient(colors: [.black.opacity(0.06), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.22))
+                LinearGradient(colors: [.clear, .black.opacity(0.1)], startPoint: UnitPoint(x: 0.5, y: 0.7), endPoint: .bottom)
+                writing
+            }
+            .frame(width: size.width, height: size.height)
+            .paperShadow(unit, lifted: true)
         }
-        .frame(width: size.width, height: size.height)
-        .paperShadow(unit, lifted: true)
+    }
+
+    @ViewBuilder
+    private var writing: some View {
+        if item.checklist {
+            checklist
+        } else {
+            let area = item.writingArea(in: size)
+            Text(item.text)
+                .font(writingHand.font(min(area.width * 0.18, size.width * 0.15)))
+                .foregroundStyle(ink.opacity(0.88))
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.35)
+                .frame(width: area.width, height: area.height)
+                .offset(x: area.minX, y: area.minY)
+        }
     }
 
     private var checklist: some View {
@@ -317,24 +378,24 @@ struct BoardItemView: View {
                 HStack(spacing: box * 0.45) {
                     ZStack {
                         RoundedRectangle(cornerRadius: box * 0.15)
-                            .stroke(item.paper.ink.opacity(0.75), lineWidth: max(0.8, box * 0.1))
+                            .stroke(ink.opacity(0.75), lineWidth: max(0.8, box * 0.1))
                         if done {
                             Image(systemName: "checkmark")
                                 .font(.system(size: box * 1.05, weight: .bold))
-                                .foregroundStyle(item.paper.ink.opacity(0.85))
+                                .foregroundStyle(ink.opacity(0.85))
                                 .offset(x: box * 0.12, y: -box * 0.12)
                         }
                     }
                     .frame(width: box, height: box)
                     Text(lines[safe: index] ?? "")
-                        .font(writing.font(min(row.height * 0.62, size.width * 0.13)))
-                        .foregroundStyle(item.paper.ink.opacity(done ? 0.5 : 0.88))
+                        .font(writingHand.font(min(row.height * 0.62, size.width * 0.13)))
+                        .foregroundStyle(ink.opacity(done ? 0.5 : 0.88))
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .overlay {
                             if done {
                                 PenStrike(seed: index + Int(seed % 1000))
-                                    .stroke(item.paper.ink.opacity(0.8), style: StrokeStyle(lineWidth: max(1, row.height * 0.08), lineCap: .round))
+                                    .stroke(ink.opacity(0.8), style: StrokeStyle(lineWidth: max(1, row.height * 0.08), lineCap: .round))
                             }
                         }
                     Spacer(minLength: 0)
@@ -346,7 +407,28 @@ struct BoardItemView: View {
     }
 
     /// A drawing on a sheet of note paper.
+    @ViewBuilder
     private var drawing: some View {
+        if let template = item.template {
+            let area = item.writingArea(in: size)
+            ZStack(alignment: .topLeading) {
+                RenderedLayer(name: template.imageName, size: size, rendering: rendering)
+                if let picture = photos.first {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .widgetAccentedRenderingMode(rendering)
+                        .scaledToFit()
+                        .frame(width: area.width, height: area.height)
+                        .offset(x: area.minX, y: area.minY)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+        } else {
+            plainDrawing
+        }
+    }
+
+    private var plainDrawing: some View {
         ZStack {
             Rectangle().fill(item.paper.color)
             LinearGradient(colors: [.clear, .black.opacity(0.08)], startPoint: UnitPoint(x: 0.5, y: 0.7), endPoint: .bottom)
@@ -383,7 +465,7 @@ struct BoardItemView: View {
                 }
             }
             Text(item.text)
-                .font(writing.font(size.height * 0.15))
+                .font(writingHand.font(size.height * 0.15))
                 .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.14))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.35)

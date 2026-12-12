@@ -126,6 +126,58 @@ enum NoteHand: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Real paper for notes and drawings, photographed (see mockups/): each comes with its own
+/// pin or tape, so nothing else holds it up.
+enum PaperTemplate: String, Codable, CaseIterable, Identifiable {
+    case sticky, card, kraft, index, strip
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sticky: "Taped Sticky Note"
+        case .card: "Pinned Card"
+        case .kraft: "Kraft Paper"
+        case .index: "Index Card"
+        case .strip: "Torn Strip"
+        }
+    }
+
+    var imageName: String { "paper-\(rawValue).png" }
+
+    /// Width on a large widget.
+    var width: CGFloat {
+        switch self {
+        case .sticky: 92
+        case .card: 94
+        case .kraft: 98
+        case .index: 128
+        case .strip: 134
+        }
+    }
+
+    /// Where writing goes, as fractions of the picture, clear of the pin or tape.
+    var textArea: CGRect {
+        switch self {
+        case .sticky: CGRect(x: 0.1, y: 0.24, width: 0.8, height: 0.6)
+        case .card: CGRect(x: 0.1, y: 0.14, width: 0.78, height: 0.74)
+        case .kraft: CGRect(x: 0.14, y: 0.2, width: 0.72, height: 0.66)
+        case .index: CGRect(x: 0.11, y: 0.24, width: 0.8, height: 0.66)
+        case .strip: CGRect(x: 0.07, y: 0.32, width: 0.86, height: 0.52)
+        }
+    }
+
+    var ink: Color {
+        self == .kraft ? Color(red: 0.2, green: 0.12, blue: 0.06) : Color(red: 0.12, green: 0.12, blue: 0.2)
+    }
+
+    /// Width / height of the picture.
+    var aspect: CGFloat {
+        guard let image = UIImage(named: imageName), image.size.height > 0 else { return 1 }
+        return image.size.width / image.size.height
+    }
+}
+
 /// What holds an item to the board.
 enum BoardAttachment: String, Codable, CaseIterable, Identifiable {
     case pin, tack, tape, clip, none
@@ -220,6 +272,13 @@ struct BoardItem: Codable, Identifiable, Equatable {
     var rgb: [Double] = [0.55, 0.68, 0.84]
     /// Ruled lines on a card.
     var lined = false
+    /// A real paper for a note or drawing (PaperTemplate); nil for plain colored paper.
+    var style: String?
+
+    var template: PaperTemplate? {
+        guard kind == .note || kind == .drawing else { return nil }
+        return style.flatMap(PaperTemplate.init)
+    }
 
     init(kind: Kind) {
         self.kind = kind
@@ -236,7 +295,10 @@ struct BoardItem: Codable, Identifiable, Equatable {
 
     /// The item's size on a large widget, before its own scale.
     var baseSize: CGSize {
-        switch kind {
+        if let template {
+            return CGSize(width: template.width, height: template.width / template.aspect)
+        }
+        return switch kind {
         case .instant: CGSize(width: 92, height: 92 * 1.145)
         case .print: portrait ? CGSize(width: 84, height: 84 * 1.303) : CGSize(width: 120, height: 120 * 0.697)
         case .strip: BoardItem.stripSize(width: 44, count: max(photos.count, 1))
@@ -265,10 +327,19 @@ struct BoardItem: Codable, Identifiable, Equatable {
         }
     }
 
+    /// Where writing goes on the note, in its own coordinates.
+    func writingArea(in size: CGSize) -> CGRect {
+        if let area = template?.textArea {
+            return CGRect(x: area.minX * size.width, y: area.minY * size.height,
+                          width: area.width * size.width, height: area.height * size.height)
+        }
+        return CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.1, dy: size.height * 0.1)
+    }
+
     /// Where each line of a checklist sits on the note, in the note's own coordinates.
     func noteRows(in size: CGSize) -> [CGRect] {
         let count = max(lines.count, 1)
-        let area = CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.1, dy: size.height * 0.1)
+        let area = writingArea(in: size)
         let rowHeight = area.height / CGFloat(max(count, 4))
         return (0..<count).map { row in
             CGRect(x: area.minX, y: area.minY + rowHeight * CGFloat(row), width: area.width, height: rowHeight)
@@ -304,12 +375,13 @@ enum BoardSurface: String, Codable, CaseIterable, Identifiable {
 }
 
 enum BoardFrame: String, Codable, CaseIterable, Identifiable {
-    case oak, walnut, white, black, none
+    case natural, oak, walnut, white, black, none
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .natural: "Natural Cork Board"
         case .oak: "Light Oak"
         case .walnut: "Walnut"
         case .white: "White"
@@ -321,7 +393,7 @@ enum BoardFrame: String, Codable, CaseIterable, Identifiable {
     /// Light and dark of the wood or paint.
     var colors: (Color, Color) {
         switch self {
-        case .oak: (Color(red: 0.86, green: 0.72, blue: 0.53), Color(red: 0.7, green: 0.53, blue: 0.34))
+        case .oak, .natural: (Color(red: 0.86, green: 0.72, blue: 0.53), Color(red: 0.7, green: 0.53, blue: 0.34))
         case .walnut: (Color(red: 0.55, green: 0.37, blue: 0.23), Color(red: 0.36, green: 0.22, blue: 0.13))
         case .white: (Color(red: 0.97, green: 0.96, blue: 0.94), Color(red: 0.86, green: 0.85, blue: 0.83))
         case .black: (Color(red: 0.22, green: 0.21, blue: 0.21), Color(red: 0.08, green: 0.08, blue: 0.08))
@@ -334,7 +406,7 @@ struct Board: Codable, Identifiable, Equatable {
     var id = UUID()
     var name = "My Board"
     var surface: BoardSurface = .cork
-    var frame: BoardFrame = .oak
+    var frame: BoardFrame = .natural
     var items: [BoardItem] = []
     /// For each shape, where each item sits, by item id.
     var layouts: [String: [String: BoardPlacement]] = [:]
@@ -463,23 +535,25 @@ struct Board: Codable, Identifiable, Equatable {
     static func starter(named name: String = "My Board") -> Board {
         var board = Board(name: name)
         var hello = BoardItem(kind: .note)
-        hello.text = "hello!\nadd photos +\nnotes in the app"
-        hello.paper = .yellow
+        hello.text = "tap the board\nto add a note"
+        hello.style = PaperTemplate.sticky.rawValue
         var list = BoardItem(kind: .note)
         list.text = "film camera\nflowers\ncall mom"
         list.paper = .pink
         list.hand = .handwritten
         list.checklist = true
-        list.attachment = .tape
+        list.style = PaperTemplate.index.rawValue
         var chip = BoardItem(kind: .swatch)
         chip.text = "Distant Shore"
         chip.rgb = [0.62, 0.74, 0.88]
         var card = BoardItem(kind: .card)
         card.text = "“the days are long\nbut the years are short”"
         card.hand = .serif
-        var heart = BoardItem(kind: .decoration)
-        heart.decoration = "heart"
-        for item in [hello, list, chip, card, heart] { board.items.append(item) }
+        var daisy = BoardItem(kind: .decoration)
+        daisy.decoration = "asset:daisy"
+        var stamp = BoardItem(kind: .decoration)
+        stamp.decoration = "asset:butterfly-stamp"
+        for item in [hello, list, chip, card, daisy, stamp] { board.items.append(item) }
         for shape in BoardShape.allCases { board.arrange(shape) }
         return board
     }
@@ -497,7 +571,7 @@ struct BoardGeometry {
 
     init(size: CGSize, frame: BoardFrame) {
         self.size = size
-        border = frame == .none ? 0 : max(5, min(size.width, size.height) * 0.045)
+        border = frame == .none ? 0 : max(5, min(size.width, size.height) * (frame == .natural ? 0.04 : 0.045))
         inner = CGRect(origin: .zero, size: size).insetBy(dx: border, dy: border)
         unit = Self.unit(for: size)
     }

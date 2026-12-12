@@ -2,8 +2,9 @@ import SwiftUI
 import WidgetKit
 
 /// Small things to put on a board. Any picture named `decor-<name>.png` in Shared/Renders
-/// joins the list by itself (with a transparent background, drawn at 3x); until those are
-/// in, a few simple ones are drawn here. People can also use their own cut-out picture.
+/// joins the list by itself (cut out from the photos in mockups/, with a transparent
+/// background); a few simple ones are drawn here too. People can also use their own
+/// cut-out picture.
 enum BoardDecorations {
     struct Entry: Identifiable, Hashable {
         let id: String
@@ -18,7 +19,6 @@ enum BoardDecorations {
         Entry(id: "star", title: "Felt Star"),
         Entry(id: "bow", title: "Ribbon Bow"),
         Entry(id: "pearls", title: "Pearl String"),
-        Entry(id: "flower", title: "Pressed Flowers"),
         Entry(id: "sparkle", title: "Sparkle"),
     ]
 
@@ -39,10 +39,16 @@ enum BoardDecorations {
         return UIImage(named: "decor-\(id.dropFirst(6)).png")
     }
 
-    /// Size on a large widget: pictures keep their shape, about 64 points on the long side.
+    /// How long the long side of each picture is on a large widget; others are 64 points.
+    private static let lengths: [String: CGFloat] = [
+        "asset:cross-necklace": 104, "asset:bead-necklace": 100, "asset:eucalyptus": 86, "asset:daisy": 80,
+        "asset:cat-stamp": 50, "asset:butterfly-stamp": 50, "asset:pressed-leaves": 92,
+    ]
+
+    /// Size on a large widget: pictures keep their shape.
     static func size(of id: String) -> CGSize {
         if let image = image(for: id), image.size.width > 0, image.size.height > 0 {
-            let k = 64 / max(image.size.width, image.size.height)
+            let k = (lengths[id] ?? 64) / max(image.size.width, image.size.height)
             return CGSize(width: image.size.width * k, height: image.size.height * k)
         }
         switch id {
