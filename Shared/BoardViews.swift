@@ -62,7 +62,7 @@ struct BoardView: View {
 
 // MARK: - Surface and frame
 
-/// The photographed cork board (mockups/), its frame kept at the edges and its cork tiled
+/// The photographed cork board (mockups/), its frame kept at the edges and its cork stretched
 /// to fill any widget shape.
 struct NaturalBoardView: View {
     let size: CGSize
@@ -77,7 +77,7 @@ struct NaturalBoardView: View {
             let k = border / Self.frameInImage
             Image(uiImage: image)
                 .resizable(capInsets: EdgeInsets(top: Self.cap, leading: Self.cap, bottom: Self.cap, trailing: Self.cap),
-                           resizingMode: .tile)
+                           resizingMode: .stretch)
                 .widgetAccentedRenderingMode(.fullColor)
                 .frame(width: size.width / k, height: size.height / k)
                 .scaleEffect(k, anchor: .topLeading)
