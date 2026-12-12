@@ -86,33 +86,21 @@ enum SkyLabelChoice: String, AppEnum {
     ]
 }
 
-/// Options for the Sky Above You widget. By default it follows the settings saved in the
-/// app (Sky tab > Map Widget).
-struct SkyWidgetIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Sky Map Options"
-    static let description = IntentDescription("Choose how the sky map looks, or keep what you set in the app.")
-
-    @Parameter(title: "Style", default: .app)
-    var look: SkyLookChoice
-
-    @Parameter(title: "Labels", default: .app)
-    var labels: SkyLabelChoice
-
-    /// The settings to draw with: the app's, with this widget's choices on top.
-    var resolved: SkyWidgetSettings {
-        var settings = SkyWidgetSettings.load()
-        switch look {
-        case .color: settings.glass = false
-        case .glass: settings.glass = true
-        case .app: break
-        }
-        switch labels {
-        case .on: settings.showLabels = true
-        case .off: settings.showLabels = false
-        case .app: break
-        }
-        return settings
+/// The sky map settings to draw with: the app's (Sky tab > Map Widget), with this widget's
+/// choices on top.
+func resolvedSkySettings(look: SkyLookChoice, labels: SkyLabelChoice) -> SkyWidgetSettings {
+    var settings = SkyWidgetSettings.load()
+    switch look {
+    case .color: settings.glass = false
+    case .glass: settings.glass = true
+    case .app: break
     }
+    switch labels {
+    case .on: settings.showLabels = true
+    case .off: settings.showLabels = false
+    case .app: break
+    }
+    return settings
 }
 
 /// The frame around the picture (see PhotoFrames.swift).
@@ -147,12 +135,73 @@ enum FrameBackdropChoice: String, AppEnum {
     var backdrop: FrameBackdrop { FrameBackdrop(rawValue: rawValue) ?? .dark }
 }
 
+/// What the widget shows.
+enum WidgetContent: String, AppEnum {
+    case media, sky, pass
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
+    static let caseDisplayRepresentations: [WidgetContent: DisplayRepresentation] = [
+        .media: "Photo, GIF or Video",
+        .sky: "Sky Map",
+        .pass: "Pass",
+    ]
+}
+
+enum ColorChoice: String, AppEnum {
+    case original, white, black, pink, mint, blue, yellow, lavender
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Colors"
+    static let caseDisplayRepresentations: [ColorChoice: DisplayRepresentation] = [
+        .original: "Original",
+        .white: "White",
+        .black: "Black",
+        .pink: "Pink",
+        .mint: "Mint",
+        .blue: "Blue",
+        .yellow: "Yellow",
+        .lavender: "Lavender",
+    ]
+
+    var theme: ThemeColor { ThemeColor(rawValue: rawValue) ?? .original }
+}
+
+enum FontChoice: String, AppEnum {
+    case original, rounded, serif, typewriter, handwritten, wide
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Font"
+    static let caseDisplayRepresentations: [FontChoice: DisplayRepresentation] = [
+        .original: "Original",
+        .rounded: "Rounded",
+        .serif: "Serif",
+        .typewriter: "Typewriter",
+        .handwritten: "Handwritten",
+        .wide: "Wide",
+    ]
+
+    var theme: ThemeFont { ThemeFont(rawValue: rawValue) ?? .original }
+}
+
+/// The one GlassMotion widget: add it in any size, then Edit Widget chooses what it shows
+/// (a photo, GIF or video, the sky map, or a pass) and how it looks. Named SelectMediaIntent
+/// because that's what it was, so widgets already on the Home Screen keep their settings.
 struct SelectMediaIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Choose Media"
-    static let description = IntentDescription("Pick the GIF, video or photo this widget shows.")
+    static let title: LocalizedStringResource = "GlassMotion"
+    static let description = IntentDescription("Choose what this widget shows and how it looks.")
+
+    @Parameter(title: "Show", default: .media)
+    var content: WidgetContent
 
     @Parameter(title: "Media")
     var media: MediaEntity?
+
+    @Parameter(title: "Frame", default: .plain)
+    var frame: MediaFrameChoice
+
+    @Parameter(title: "Second Photo")
+    var media2: MediaEntity?
+
+    @Parameter(title: "Third Photo")
+    var media3: MediaEntity?
 
     @Parameter(title: "Sizing", default: .fill)
     var sizing: MediaSizing
@@ -160,12 +209,69 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
     @Parameter(title: "Animate", default: true)
     var animate: Bool
 
+    @Parameter(title: "Pass", default: .movie)
+    var pass: PassKindChoice
+
+    @Parameter(title: "Map Style", default: .app)
+    var skyLook: SkyLookChoice
+
+    @Parameter(title: "Labels", default: .app)
+    var labels: SkyLabelChoice
+
     @Parameter(title: "Style", default: .color)
     var look: WidgetLook
 
-    @Parameter(title: "Frame", default: .plain)
-    var frame: MediaFrameChoice
-
     @Parameter(title: "Background", default: .dark)
     var backdrop: FrameBackdropChoice
+
+    @Parameter(title: "Colors", default: .original)
+    var colors: ColorChoice
+
+    @Parameter(title: "Font", default: .original)
+    var font: FontChoice
+
+    static var parameterSummary: some ParameterSummary {
+        Switch(\.$content) {
+            Case(.sky) {
+                Summary("Show \(\.$content)") {
+                    \.$skyLook
+                    \.$labels
+                    \.$colors
+                    \.$font
+                }
+            }
+            Case(.pass) {
+                Summary("Show \(\.$content)") {
+                    \.$pass
+                    \.$look
+                    \.$backdrop
+                    \.$colors
+                    \.$font
+                }
+            }
+            DefaultCase {
+                When(\.$frame, .equalTo, .plain) {
+                    Summary("Show \(\.$content)") {
+                        \.$media
+                        \.$frame
+                        \.$sizing
+                        \.$animate
+                        \.$look
+                    }
+                } otherwise: {
+                    Summary("Show \(\.$content)") {
+                        \.$media
+                        \.$frame
+                        \.$media2
+                        \.$media3
+                        \.$animate
+                        \.$look
+                        \.$backdrop
+                        \.$colors
+                        \.$font
+                    }
+                }
+            }
+        }
+    }
 }

@@ -49,7 +49,7 @@ final class LocationModel: NSObject, ObservableObject, CLLocationManagerDelegate
             SkyStore.save(observer)
             if self.lastWidgetReload.map({ $0.distance(from: location) > 2000 }) ?? true {
                 self.lastWidgetReload = location
-                WidgetCenter.shared.reloadTimelines(ofKind: "SkyMapWidget")
+                WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
             }
         }
     }
@@ -89,7 +89,7 @@ struct SkyView: View {
         .onDisappear { location.stop() }
         .task {
             satellites = await SkyStore.refreshSatellitesIfNeeded()
-            WidgetCenter.shared.reloadTimelines(ofKind: "SkyMapWidget")
+            WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
         }
     }
 

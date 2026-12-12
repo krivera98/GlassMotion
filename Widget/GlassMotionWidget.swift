@@ -5,24 +5,103 @@ import WidgetKit
 struct GlassMotionWidgetBundle: WidgetBundle {
     var body: some Widget {
         GlassMotionWidget()
-        SkyMapWidget()
-        PassWidget()
     }
 }
 
+/// The one widget: add it in any size, then Edit Widget picks what it shows.
 struct GlassMotionWidget: Widget {
     let kind = "GlassMotionWidget"
 
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: kind, intent: SelectMediaIntent.self, provider: MediaProvider()) { entry in
-            MediaWidgetView(entry: entry)
+        AppIntentConfiguration(kind: kind, intent: SelectMediaIntent.self, provider: GlassProvider()) { entry in
+            GlassWidgetView(entry: entry)
         }
-        .configurationDisplayName("GIF & Video")
-        .description("Shows a GIF, short video or photo from GlassMotion.")
+        .configurationDisplayName("GlassMotion")
+        .description("A photo, GIF or video in a frame, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
         // Edge to edge: no padding around the picture.
         .contentMarginsDisabled()
     }
+}
+
+enum GlassEntryContent {
+    case media(MediaEntry)
+    case sky(SkyEntry)
+    case pass(PassEntry)
+}
+
+struct GlassEntry: TimelineEntry {
+    let date: Date
+    let content: GlassEntryContent
+}
+
+struct GlassWidgetView: View {
+    let entry: GlassEntry
+
+    var body: some View {
+        switch entry.content {
+        case .media(let media): MediaWidgetView(entry: media)
+        case .sky(let sky): SkyWidgetView(entry: sky)
+        case .pass(let pass): PassWidgetView(entry: pass)
+        }
+    }
+}
+
+struct GlassProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> GlassEntry {
+        GlassEntry(date: .now, content: .media(MediaEntry(date: .now, item: nil, frames: [], animate: false, fill: true)))
+    }
+
+    func snapshot(for configuration: SelectMediaIntent, in context: Context) async -> GlassEntry {
+        switch configuration.content {
+        case .media:
+            return GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration)))
+        case .sky:
+            let settings = resolvedSkySettings(look: configuration.skyLook, labels: configuration.labels)
+            return GlassEntry(date: .now, content: .sky(SkyTimeline.snapshot(settings, color: configuration.colors.theme,
+                                                                              font: configuration.font.theme)))
+        case .pass:
+            let entry = await passEntries(configuration, family: context.family, count: 1).first ?? PassTimeline.placeholder()
+            return GlassEntry(date: .now, content: .pass(entry))
+        }
+    }
+
+    func timeline(for configuration: SelectMediaIntent, in context: Context) async -> Timeline<GlassEntry> {
+        switch configuration.content {
+        case .media:
+            // One entry is enough: the animation runs by itself (see AnimatedFramesView).
+            // The app reloads the widget when media is added, renamed or deleted.
+            return Timeline(entries: [GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration)))],
+                            policy: .never)
+        case .sky:
+            let settings = resolvedSkySettings(look: configuration.skyLook, labels: configuration.labels)
+            let list = await SkyTimeline.entries(settings, color: configuration.colors.theme, font: configuration.font.theme)
+            return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .sky($0)) },
+                            policy: .after(Date.now.addingTimeInterval(SkyTimeline.refresh)))
+        case .pass:
+            if configuration.pass == .flight {
+                // The plane moves a little every 15 minutes; the countdown text runs by itself.
+                let list = await passEntries(configuration, family: context.family, count: 24)
+                return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .pass($0)) },
+                                policy: .after(list.last?.date.addingTimeInterval(900) ?? .now))
+            }
+            let list = await passEntries(configuration, family: context.family, count: 1)
+            return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .pass($0)) },
+                            policy: .after(.now.addingTimeInterval(6 * 3600)))
+        }
+    }
+
+    private func passEntries(_ configuration: SelectMediaIntent, family: WidgetFamily, count: Int) async -> [PassEntry] {
+        await PassTimeline.entries(kind: configuration.pass, family: family, look: configuration.look,
+                                   backdrop: configuration.backdrop.backdrop, color: configuration.colors.theme,
+                                   font: configuration.font.theme, count: count)
+    }
+}
+
+/// One picture the widget can show: the item and its frames.
+struct MediaClip {
+    let item: MediaItem
+    let frames: [UIImage]
 }
 
 struct MediaEntry: TimelineEntry {
@@ -34,30 +113,24 @@ struct MediaEntry: TimelineEntry {
     var look: WidgetLook = .color
     var frame: PhotoFrameStyle = .plain
     var backdrop: FrameBackdrop = .dark
+    /// The second and third photos chosen for frames that hold more than one.
+    var extras: [MediaClip] = []
+    var theme = FrameTheme()
     /// Shown when there is nothing to display, to tell a missing App Group from an empty library.
     var diagnostics: String = ""
 }
 
-struct MediaProvider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> MediaEntry {
-        MediaEntry(date: .now, item: nil, frames: [], animate: false, fill: true)
-    }
-
-    func snapshot(for configuration: SelectMediaIntent, in context: Context) async -> MediaEntry {
-        entry(for: configuration)
-    }
-
-    func timeline(for configuration: SelectMediaIntent, in context: Context) async -> Timeline<MediaEntry> {
-        // One entry is enough: the animation runs by itself (see AnimatedFramesView).
-        // The app reloads the widget when media is added, renamed or deleted.
-        Timeline(entries: [entry(for: configuration)], policy: .never)
-    }
-
-    private func entry(for configuration: SelectMediaIntent) -> MediaEntry {
+enum MediaTimeline {
+    static func entry(for configuration: SelectMediaIntent) -> MediaEntry {
         MediaStore.leaveNote(from: "widget")
         let item = configuration.media.flatMap { MediaStore.item(id: $0.id) }
             ?? MediaStore.allItems().first
         let frames = item.map { MediaStore.loadFrames(for: $0) } ?? []
+        let extras = [configuration.media2, configuration.media3].compactMap { choice -> MediaClip? in
+            guard let choice, let extra = MediaStore.item(id: choice.id) else { return nil }
+            let frames = MediaStore.loadFrames(for: extra)
+            return frames.isEmpty ? nil : MediaClip(item: extra, frames: frames)
+        }
         return MediaEntry(
             date: .now,
             item: item,
@@ -67,11 +140,13 @@ struct MediaProvider: AppIntentTimelineProvider {
             look: configuration.look,
             frame: configuration.frame.style,
             backdrop: configuration.backdrop.backdrop,
+            extras: extras,
+            theme: FrameTheme(color: configuration.colors.theme, font: configuration.font.theme, caption: item?.name ?? ""),
             diagnostics: diagnostics()
         )
     }
 
-    private func diagnostics() -> String {
+    private static func diagnostics() -> String {
         let group = AppGroup.identifier ?? "no App Group"
         let app = MediaStore.noteDate(from: "app") == nil ? "app not seen" : "app seen"
         return "\(group)\n\(AppGroup.resolved.source.rawValue) · \(app)"
@@ -119,7 +194,8 @@ struct MediaWidgetView: View {
             GeometryReader { geometry in
                 let cells = entry.frame.cellCount(for: geometry.size)
                 PhotoFrameView(style: entry.frame, photoAspect: photoAspect,
-                               rendering: entry.look.imageRendering, stills: entry.frames) { cell in
+                               rendering: entry.look.imageRendering, stills: entry.frames,
+                               backPhotos: entry.extras.compactMap(\.frames.first), theme: entry.theme) { cell in
                     // Inside a frame the picture always fills its opening.
                     picture(cell: cell, of: cells, fill: true)
                 }
@@ -132,16 +208,22 @@ struct MediaWidgetView: View {
         return CGFloat(item.pixelWidth) / CGFloat(item.pixelHeight)
     }
 
-    /// The picture, playing if it can. Copy `cell` of `count` starts at a different point
-    /// in the loop (or, when still, shows a different frame).
+    /// The picture for copy `cell` of `count`: the first photo, then the second and third
+    /// when chosen, round again if there are more copies. Copies of the same picture start at
+    /// a different point in the loop (or, when still, show a different frame).
     @ViewBuilder
     private func picture(cell: Int, of count: Int, fill: Bool) -> some View {
-        let offset = entry.frames.count * cell / max(1, count)
-        if entry.animate, entry.frames.count > 1, let item = entry.item, item.isAnimated,
+        let extras: [(item: MediaItem?, frames: [UIImage])] = entry.frame == .photoStack ? []
+            : entry.extras.map { clip -> (item: MediaItem?, frames: [UIImage]) in (clip.item, clip.frames) }
+        let clips: [(item: MediaItem?, frames: [UIImage])] = [(entry.item, entry.frames)] + extras
+        let clip = clips[cell % clips.count]
+        let round = cell / clips.count, rounds = max(1, (count + clips.count - 1) / clips.count)
+        let offset = clip.frames.count * round / rounds
+        if entry.animate, clip.frames.count > 1, let item = clip.item, item.isAnimated,
            ClockHandRotation.isAvailable {
-            AnimatedFramesView(frames: entry.frames, period: item.duration, fill: fill, look: entry.look, phase: offset)
+            AnimatedFramesView(frames: clip.frames, period: item.duration, fill: fill, look: entry.look, phase: offset)
         } else {
-            FrameView(image: entry.frames[min(offset, entry.frames.count - 1)], fill: fill, look: entry.look)
+            FrameView(image: clip.frames[min(offset, clip.frames.count - 1)], fill: fill, look: entry.look)
         }
     }
 }

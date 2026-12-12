@@ -37,7 +37,7 @@ struct FrameGallery: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("To use one").font(.headline)
-                    Text("Touch and hold the GIF & Video widget, choose Edit Widget, then pick a Frame and a Background.")
+                    Text("Touch and hold the GlassMotion widget, choose Edit Widget, then pick a Frame, Colors, Font and a Background. Frames with more than one photo can show a Second and Third Photo.")
                     Text("For a see-through background, use the Clear or Tinted Home Screen (touch and hold the Home Screen, Edit, Customize). iOS then removes the widget's background and the frame sits right on your wallpaper's glass.")
                         .foregroundStyle(.secondary)
                 }

@@ -2,61 +2,47 @@ import CoreLocation
 import SwiftUI
 import WidgetKit
 
-struct SkyMapWidget: Widget {
-    let kind = "SkyMapWidget"
-
-    var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: kind, intent: SkyWidgetIntent.self, provider: SkyProvider()) { entry in
-            SkyWidgetView(entry: entry)
-        }
-        .configurationDisplayName("Sky Above You")
-        .description("Planets, the Moon, the ISS, Hubble and more over where you are, with their paths.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
-        .contentMarginsDisabled()
-    }
-}
-
 struct SkyEntry: TimelineEntry {
     let date: Date
     let scene: SkyScene?
     var look: WidgetLook = .color
     var showLabels = true
+    var color: ThemeColor = .original
+    var font: ThemeFont = .original
 }
 
-struct SkyProvider: AppIntentTimelineProvider {
+/// The sky map's timeline: a fresh scene every 10 minutes for half an hour.
+enum SkyTimeline {
     /// Entries this far apart: planets barely move, and the satellite paths are drawn
     /// whole, so their dots stepping every 10 minutes is fine.
-    private let step: TimeInterval = 600
+    private static let step: TimeInterval = 600
     /// Ask for a new timeline (with a fresh location) this often. iOS may stretch it.
-    private let refresh: TimeInterval = 30 * 60
+    static let refresh: TimeInterval = 30 * 60
 
-    func placeholder(in context: Context) -> SkyEntry {
+    static func placeholder() -> SkyEntry {
         SkyEntry(date: .now, scene: SkyScene.make(date: .now, observer: Observer(latitude: 40, longitude: -74), satellites: []))
     }
 
-    func snapshot(for configuration: SkyWidgetIntent, in context: Context) async -> SkyEntry {
+    static func snapshot(_ settings: SkyWidgetSettings, color: ThemeColor, font: ThemeFont) -> SkyEntry {
         let observer = SkyStore.savedObserver() ?? Observer(latitude: 40, longitude: -74)
-        let settings = configuration.resolved
         return SkyEntry(date: .now,
                         scene: SkyScene.make(date: .now, observer: observer, satellites: SkyStore.cachedSatellites()),
-                        look: settings.glass ? .glass : .color, showLabels: settings.showLabels)
+                        look: settings.glass ? .glass : .color, showLabels: settings.showLabels, color: color, font: font)
     }
 
-    func timeline(for configuration: SkyWidgetIntent, in context: Context) async -> Timeline<SkyEntry> {
+    static func entries(_ settings: SkyWidgetSettings, color: ThemeColor, font: ThemeFont) async -> [SkyEntry] {
         let fresh = await WidgetLocation().current()
         if let fresh { SkyStore.save(fresh) }
         let observer = fresh ?? SkyStore.savedObserver()
         let satellites = await SkyStore.refreshSatellitesIfNeeded()
-        let settings = configuration.resolved
         let now = Date()
         let count = Int(refresh / step) + 1
-        let entries = (0..<count).map { index -> SkyEntry in
+        return (0..<count).map { index -> SkyEntry in
             let date = now.addingTimeInterval(Double(index) * step)
             return SkyEntry(date: date,
                             scene: observer.map { SkyScene.make(date: date, observer: $0, satellites: satellites) },
-                            look: settings.glass ? .glass : .color, showLabels: settings.showLabels)
+                            look: settings.glass ? .glass : .color, showLabels: settings.showLabels, color: color, font: font)
         }
-        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(refresh)))
     }
 }
 
@@ -107,7 +93,7 @@ struct SkyWidgetView: View {
             if let scene = entry.scene {
                 SkyMapImage(scene: scene,
                             showLabels: entry.showLabels && family != .systemSmall,
-                            glass: entry.look == .glass)
+                            glass: entry.look == .glass, color: entry.color, font: entry.font)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "location.circle")

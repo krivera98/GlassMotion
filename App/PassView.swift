@@ -43,7 +43,7 @@ struct PassView: View {
                     passSection("Boarding Pass", kind: .flight)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("On the Home Screen").font(.headline)
-                        Text("Touch and hold the Home Screen, tap Edit > Add Widget, find GlassMotion and add the Pass widget in any size. Then touch and hold it, choose Edit Widget and pick which pass it shows.")
+                        Text("Touch and hold the Home Screen, tap Edit > Add Widget, find GlassMotion and add it in any size. Then touch and hold it, choose Edit Widget, set Show to Pass and pick which one. Colors and Font there restyle it just for that widget.")
                             .foregroundStyle(.secondary)
                     }
                     .font(.footnote)
@@ -264,7 +264,7 @@ struct PassView: View {
 
     private func save() {
         PassStore.save(passes)
-        WidgetCenter.shared.reloadTimelines(ofKind: "PassWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
     }
 
     /// Picks up a newly logged film or book when the tab opens or is pulled down.

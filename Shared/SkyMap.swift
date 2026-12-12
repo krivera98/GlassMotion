@@ -337,7 +337,7 @@ enum SkyPainter {
 
             if showLabels {
                 let label = context.resolve(Text(marker.name)
-                    .font(.system(size: 8.5 * unit, weight: .medium, design: .rounded))
+                    .font(theme.font.font(8.5 * unit) ?? .system(size: 8.5 * unit, weight: .medium, design: .rounded))
                     .foregroundColor(tint.opacity(below ? 0.35 : 0.85)))
                 let labelSize = label.measure(in: size)
                 // Try beside the body, then below, then above-left; skip if all overlap.
@@ -409,7 +409,7 @@ enum SkyPainter {
             }
         }
         let text = context.resolve(Text(lines.joined(separator: "\n"))
-            .font(.system(size: 7.5 * unit, weight: .medium, design: .rounded))
+            .font(theme.font.font(7.5 * unit) ?? .system(size: 7.5 * unit, weight: .medium, design: .rounded))
             .foregroundColor(moonColor.opacity(0.85)))
         context.draw(text, at: CGPoint(x: center.x + r + 4 * unit, y: center.y), anchor: .leading)
     }
@@ -454,7 +454,16 @@ enum SkyPainter {
         context.stroke(behind, with: .color(tint.opacity(strength * 0.4)), style: dots)
     }
 
-    static let bronze = Color(red: 0.62, green: 0.52, blue: 0.38)
+    /// The colors and font chosen for the widget; set by SkyMapImage before drawing.
+    static var theme = (color: ThemeColor.original, font: ThemeFont.original)
+
+    /// The dome's metal, at a brightness (1 = as chosen).
+    static func metal(_ k: Double, _ opacity: Double = 1) -> Color {
+        let m = theme.color.metal
+        return Color(red: min(1, m.0 * k), green: min(1, m.1 * k), blue: min(1, m.2 * k)).opacity(opacity)
+    }
+
+    static var bronze: Color { metal(1) }
 
     /// The ceiling around the dome, the night sky in its opening, the metal lattice of the
     /// glass panels, the oculus and the lit ledge at its base. The lattice is solid and
@@ -507,13 +516,12 @@ enum SkyPainter {
         band.addPath(opening)
         let bandBox = ledge.boundingRect
         context.fill(band, with: .linearGradient(
-            Gradient(colors: [Color(red: 0.36, green: 0.29, blue: 0.2).opacity(transparent ? 0.45 : 1),
-                              Color(red: 0.22, green: 0.17, blue: 0.11).opacity(transparent ? 0.45 : 1)]),
+            Gradient(colors: [metal(0.58, transparent ? 0.45 : 1), metal(0.35, transparent ? 0.45 : 1)]),
             startPoint: CGPoint(x: 0, y: bandBox.minY), endPoint: CGPoint(x: 0, y: bandBox.maxY)),
                      style: FillStyle(eoFill: true))
-        context.stroke(projection.level(radius: 1, lift: -0.07), with: .color(Color(red: 0.47, green: 0.39, blue: 0.29)), lineWidth: bar * 3.5)
-        context.stroke(opening, with: .color(Color(red: 0.8, green: 0.75, blue: 0.63).opacity(0.8)), lineWidth: bar * 1.5)
-        context.stroke(ledge, with: .color(Color(red: 0.27, green: 0.21, blue: 0.15)), lineWidth: bar * 2)
+        context.stroke(projection.level(radius: 1, lift: -0.07), with: .color(metal(0.76)), lineWidth: bar * 3.5)
+        context.stroke(opening, with: .color(metal(1.3, 0.8)), lineWidth: bar * 1.5)
+        context.stroke(ledge, with: .color(metal(0.43)), lineWidth: bar * 2)
         var lights: [CGPoint] = []
         for azimuth in stride(from: 6.0, to: 360, by: 12) where Int(azimuth) % 90 > 12 && Int(azimuth) % 90 < 78 {
             if let p = projection.screen(projection.domePoint(altitude: 0, azimuth: azimuth, radius: 1.07, lift: -0.02)) {
@@ -550,8 +558,8 @@ enum SkyPainter {
                 p = CGPoint(x: center.x + dx * t, y: center.y + dy * t)
             }
             context.draw(Text(name)
-                .font(.system(size: 9 * unit, weight: .bold, design: .serif))
-                .foregroundColor(Color(red: 1, green: 0.88, blue: 0.68).opacity(projection.zoomed ? 0.75 : 0.9)), at: p)
+                .font(theme.font.font(9 * unit, bold: true) ?? .system(size: 9 * unit, weight: .bold, design: .serif))
+                .foregroundColor(metal(1.6).opacity(projection.zoomed ? 0.75 : 0.9)), at: p)
         }
     }
 
@@ -572,10 +580,13 @@ struct SkyMapImage: View {
     let scene: SkyScene
     var showLabels = true
     var glass = false
+    var color: ThemeColor = .original
+    var font: ThemeFont = .original
 
     var body: some View {
         GeometryReader { geometry in
             Image(size: geometry.size) { context in
+                SkyPainter.theme = (color, font)
                 SkyPainter.draw(scene, in: &context, size: geometry.size,
                                 showLabels: showLabels, transparent: glass)
             }

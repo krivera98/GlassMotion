@@ -55,6 +55,10 @@ struct PhotoFrameView<Photo: View>: View {
     let photoAspect: CGFloat
     var rendering: WidgetAccentedRenderingMode = .fullColor
     var stills: [UIImage] = []
+    /// Other photos chosen for the prints underneath the stack; the stills are used when empty.
+    var backPhotos: [UIImage] = []
+    /// Colors and font chosen in Edit Widget.
+    var theme = FrameTheme()
     @ViewBuilder let photo: (Int) -> Photo
 
     var body: some View {
@@ -102,7 +106,7 @@ struct PhotoFrameView<Photo: View>: View {
         let slot = CGRect(x: border, y: border, width: cardWidth - border * 2, height: cardWidth - border * 2)
         let card = CGSize(width: cardWidth, height: slot.maxY + cardWidth * 0.2)
         return FramedCard(card: card, slot: slot, paper: .polaroid, light: "polaroid-\(seed % 2 == 1 ? 1 : 2)",
-                          decor: decor, rendering: rendering, seed: seed, photo: photo)
+                          decor: decor, rendering: rendering, seed: seed, theme: theme, photo: photo)
             .rotationEffect(.degrees(angle))
             .position(x: box.midX, y: box.midY)
     }
@@ -133,7 +137,7 @@ struct PhotoFrameView<Photo: View>: View {
                     .position(x: box.midX + back.dx * unit, y: box.midY + back.dy * unit)
             }
             FramedCard(card: card, slot: slot, paper: .print, light: "print-\(shape)", decor: .none,
-                       rendering: rendering, seed: 3, photo: photo(0))
+                       rendering: rendering, seed: 3, theme: theme, photo: photo(0))
                 .rotationEffect(.degrees(-1.5))
                 .position(x: box.midX, y: box.midY)
         }
@@ -142,7 +146,15 @@ struct PhotoFrameView<Photo: View>: View {
     /// A faded, sepia copy of one of the frames, for the photos underneath.
     @ViewBuilder
     private func oldPhoto(_ index: Int) -> some View {
-        if stills.isEmpty {
+        if index < backPhotos.count {
+            // A photo of its own, a little faded with age.
+            Image(uiImage: backPhotos[index])
+                .resizable()
+                .widgetAccentedRenderingMode(rendering)
+                .scaledToFill()
+                .saturation(0.75)
+                .colorMultiply(Color(red: 1, green: 0.96, blue: 0.9))
+        } else if stills.isEmpty {
             Color(red: 0.6, green: 0.5, blue: 0.38)
         } else {
             let image = stills[min(stills.count - 1, (index + 1) * stills.count / 3)]
@@ -204,6 +216,7 @@ struct PhotoFrameView<Photo: View>: View {
         let layout = CameraLayout(size: size)
         ZStack(alignment: .topLeading) {
             RenderedLayer(name: layout.name + "-under", size: layout.image.size, rendering: rendering)
+                .colorMultiply(theme.color.tint ?? .white)
                 .offset(x: layout.image.minX, y: layout.image.minY)
             photo(0)
                 .frame(width: layout.lcd.width, height: layout.lcd.height)
@@ -211,8 +224,13 @@ struct PhotoFrameView<Photo: View>: View {
                 .offset(x: layout.lcd.minX, y: layout.lcd.minY)
             RenderedLayer(name: layout.name + "-over", size: layout.image.size, rendering: rendering)
                 .offset(x: layout.image.minX, y: layout.image.minY)
+            if layout.hasDecor {
+                // Stickers keep their own colors when the body is tinted.
+                RenderedLayer(name: layout.name + "-decor", size: layout.image.size, rendering: rendering)
+                    .offset(x: layout.image.minX, y: layout.image.minY)
+            }
             Image(size: size) { context in
-                CameraLayout.screenInfo(in: &context, layout: layout)
+                CameraLayout.screenInfo(in: &context, layout: layout, font: theme.font)
             }
             .widgetAccentedRenderingMode(rendering)
         }
@@ -256,6 +274,7 @@ struct FramedCard<Photo: View>: View {
     let decor: CardDecor
     let rendering: WidgetAccentedRenderingMode
     let seed: UInt64
+    var theme = FrameTheme()
     let photo: Photo
 
     var body: some View {
@@ -267,7 +286,13 @@ struct FramedCard<Photo: View>: View {
         let photoRect = slot.offsetBy(dx: pad, dy: pad)
         ZStack(alignment: .topLeading) {
             Image(size: canvas) { context in
-                FramePainter.paper(in: &context, rect: rect, kind: paper, seed: seed)
+                FramePainter.paper(in: &context, rect: rect, kind: paper, seed: seed, color: theme.color)
+                // The caption, written on the wide strip under an instant photo.
+                if paper == .polaroid, !theme.caption.isEmpty, let font = theme.font.font(card.width * 0.075) {
+                    let strip = CGRect(x: rect.minX, y: photoRect.maxY, width: rect.width, height: rect.maxY - photoRect.maxY)
+                    context.draw(Text(theme.caption).font(font).foregroundColor(theme.color.ink.opacity(0.85)),
+                                 in: strip.insetBy(dx: card.width * 0.08, dy: strip.height * 0.22))
+                }
             }
             .widgetAccentedRenderingMode(rendering)
             photo
@@ -275,7 +300,7 @@ struct FramedCard<Photo: View>: View {
                 .clipped()
                 .offset(x: photoRect.minX, y: photoRect.minY)
             RenderedLayer(name: light, size: canvas, rendering: rendering)
-            CardDecorView(decor: decor, card: rect, canvas: canvas, seed: seed, rendering: rendering)
+            CardDecorView(decor: decor, card: rect, canvas: canvas, seed: seed, rendering: rendering, tint: theme.color.tint)
         }
         .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
     }
@@ -288,6 +313,7 @@ struct CardDecorView: View {
     let canvas: CGSize
     let seed: UInt64
     let rendering: WidgetAccentedRenderingMode
+    var tint: Color?
 
     var body: some View {
         let w = card.width
@@ -324,6 +350,7 @@ struct CardDecorView: View {
     private func tape(_ name: String, length: CGFloat, at center: CGPoint, degrees: CGFloat) -> some View {
         let k = length / 150
         return RenderedLayer(name: name, size: CGSize(width: 170 * k, height: 64 * k), rendering: rendering)
+            .colorMultiply(tint ?? .white)
             .rotationEffect(.degrees(Double(degrees)))
             .position(center)
     }
@@ -363,15 +390,17 @@ enum FramePainter {
 
     /// The paper's own color: white for instant film and prints, aged cream with spots for
     /// old prints. Light, curl and shadow come from the render laid over it.
-    static func paper(in context: inout GraphicsContext, rect: CGRect, kind: CardPaper, seed: UInt64) {
+    static func paper(in context: inout GraphicsContext, rect: CGRect, kind: CardPaper, seed: UInt64,
+                      color: ThemeColor = .original) {
         let path = kind == .old
             ? deckleEdge(rect, step: rect.width * 0.03)
             : Path(roundedRect: rect, cornerRadius: rect.width * 0.01)
-        let (top, bottom): (Color, Color) = switch kind {
+        var (top, bottom): (Color, Color) = switch kind {
         case .polaroid: (Color(red: 0.985, green: 0.98, blue: 0.965), Color(red: 0.965, green: 0.96, blue: 0.945))
         case .print: (Color(red: 0.98, green: 0.975, blue: 0.965), Color(red: 0.96, green: 0.955, blue: 0.945))
         case .old: (Color(red: 0.91, green: 0.85, blue: 0.72), Color(red: 0.84, green: 0.76, blue: 0.6))
         }
+        if kind != .old, let chosen = color.paper { (top, bottom) = chosen }
         context.fill(path, with: .linearGradient(Gradient(colors: [top, bottom]),
                                                  startPoint: CGPoint(x: rect.minX, y: rect.minY),
                                                  endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
@@ -417,38 +446,52 @@ enum FramePainter {
 
 // MARK: - Camera
 
-/// Where the rendered camera back goes in the widget, and its screen. There are two
-/// renders, wide and square; the one closer to the widget's shape is fitted in.
+/// Where the rendered camera back goes in the widget, and its screen. Each widget size has
+/// its own camera: a squarish one for small, a long slim one for medium, a swivel-lens one
+/// for large.
 struct CameraLayout {
     let name: String
     /// The whole render, shadow room included.
     let image: CGRect
     let lcd: CGRect
     let unit: CGFloat
+    /// The medium camera has stickers in a layer of their own.
+    let hasDecor: Bool
 
     init(size: CGSize) {
         unit = min(size.width, size.height) / 170
-        let wide = size.width > size.height * 1.4
         // Body size, the render's room around it, and the screen as fractions of the body,
-        // all from the render.
-        let body: CGSize = wide ? CGSize(width: 340, height: 151) : CGSize(width: 340, height: 340)
-        let pad: CGFloat = wide ? 15.06 : 26.4
-        let screen: [CGFloat] = wide ? [0.07464, 0.24297, 0.57072, 0.64407] : [0.09297, 0.24297, 0.55407, 0.64407]
-        name = wide ? "camera-wide" : "camera-square"
+        // all from the renders (Tools/blender/job_cameras.py).
+        let body: CGSize, pad: CGFloat, screen: [CGFloat]
+        if size.width > size.height * 1.4 {
+            name = "camera-medium"; body = CGSize(width: 360, height: 132); pad = 13.92
+            screen = [0.3, 0.16667, 0.32778, 0.62121]
+        } else if min(size.width, size.height) > 250 {
+            name = "camera-large"; body = CGSize(width: 340, height: 284); pad = 23.04
+            screen = [0.08235, 0.47887, 0.41176, 0.3662]
+        } else {
+            name = "camera-small"; body = CGSize(width: 300, height: 290); pad = 23.4
+            screen = [0.11333, 0.4, 0.42667, 0.35862]
+        }
+        hasDecor = name == "camera-medium"
         let full = CGSize(width: body.width + pad * 2, height: body.height + pad * 2)
         // The body fills the widget less a small margin; the shadow room may run past it.
-        let scale = min(size.width * 0.93 / body.width, size.height * 0.93 / body.height)
+        let scale = min(size.width * 0.94 / body.width, size.height * 0.94 / body.height)
         let origin = CGPoint(x: (size.width - full.width * scale) / 2, y: (size.height - full.height * scale) / 2)
         image = CGRect(origin: origin, size: CGSize(width: full.width * scale, height: full.height * scale))
         lcd = CGRect(x: origin.x + (pad + screen[0] * body.width) * scale,
                      y: origin.y + (pad + screen[1] * body.height) * scale,
                      width: screen[2] * body.width * scale, height: screen[3] * body.height * scale)
+        unitOnScreen = lcd.height / 60
     }
 
+    /// Text size on the screen, which is much smaller on some cameras than others.
+    let unitOnScreen: CGFloat
+
     /// Playback details on the screen, like a camera reviewing a shot.
-    static func screenInfo(in context: inout GraphicsContext, layout: CameraLayout) {
-        let u = layout.unit, lcd = layout.lcd
-        let font = Font.system(size: 6 * u, weight: .semibold, design: .rounded)
+    static func screenInfo(in context: inout GraphicsContext, layout: CameraLayout, font chosen: ThemeFont = .original) {
+        let u = layout.unitOnScreen, lcd = layout.lcd
+        let font = chosen.font(6 * u, bold: true) ?? Font.system(size: 6 * u, weight: .semibold, design: .rounded)
         let shadowed = Color.white.opacity(0.9)
         var text = context
         text.addFilter(.shadow(color: .black.opacity(0.7), radius: 1 * u))

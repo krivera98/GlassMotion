@@ -10,9 +10,14 @@ tinted or clear look (iOS 26).
 
 - **App:** pick GIFs, videos or photos from Photos or Files. Each one is saved as a set of
   frames in a shared App Group folder. Long-press an item to rename or delete it.
-- **Widget:** small, medium, large and extra large (iPad). Touch and hold the widget, then
-  tap **Edit Widget** to choose the media, *Fill* or *Fit*, and whether it animates.
-  Add several widgets to show different GIFs.
+- **Widget:** one GlassMotion widget, in small, medium, large and extra large (iPad). Add
+  it in the size you want, then touch and hold it and tap **Edit Widget**: **Show** picks a
+  photo/GIF/video, the sky map or a pass, and the options below it change to match
+  (media, frame, Second and Third Photo for frames that hold more than one, fill or fit,
+  animation, pass, map style). **Colors** (Original, White, Black, Pink, Mint, Blue, Yellow,
+  Lavender) and **Font** (Original, Rounded, Serif, Typewriter, Handwritten, Wide) restyle
+  frames (paper, tape, camera bodies, a caption on polaroids), passes and the sky dome.
+  Add several widgets to show different things.
 - **Liquid Glass:** each widget has a **Style** option in Edit Widget. **Color** (the
   default) keeps full colors on a Clear or Tinted Home Screen, using
   `.widgetAccentedRenderingMode(.fullColor)`; without it iOS turns widget pictures into
@@ -23,7 +28,7 @@ tinted or clear look (iOS 26).
 
 ## Sky Above You
 
-The **Sky** tab and the **Sky Above You** widget paint the sky over where you are on a
+The **Sky** tab and the widget's **Sky Map** paint the sky over where you are on a
 dome ceiling, as if standing right under a glass dome and looking straight up: its base
 is a circle overhead, a bronze lattice of panels shrinks toward the oculus in the middle,
 and a lit ledge runs round the base. North is at the top (south in the southern

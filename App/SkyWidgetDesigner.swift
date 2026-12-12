@@ -55,7 +55,7 @@ struct SkyWidgetDesigner: View {
             Section {
                 Button {
                     settings.save()
-                    WidgetCenter.shared.reloadTimelines(ofKind: "SkyMapWidget")
+                    WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
                     withAnimation { saved = true }
                 } label: {
                     Label(saved ? "Saved" : "Save for the Widget",
@@ -69,8 +69,8 @@ struct SkyWidgetDesigner: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("1. Touch and hold an empty spot on the Home Screen until the apps jiggle.")
                     Text("2. Tap Edit, then Add Widget.")
-                    Text("3. Search for GlassMotion and swipe to Sky Above You.")
-                    Text("4. Pick the size you previewed and tap Add Widget.")
+                    Text("3. Search for GlassMotion.")
+                    Text("4. Pick the size you previewed and tap Add Widget. Then touch and hold it, choose Edit Widget and set Show to Sky Map.")
                     Text("Not listed? Restart your iPhone once. iOS keeps an old list of an app's widgets after a sideloaded update.")
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)

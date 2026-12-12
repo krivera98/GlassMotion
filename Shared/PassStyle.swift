@@ -64,7 +64,7 @@ enum PassFont: String, Codable, CaseIterable, Identifiable {
 
 /// Paper, ink and accent colors for a pass.
 enum PassPalette: String, Codable, CaseIterable, Identifiable {
-    case noir, ivory, manila, airline, forest, blush, sky, burgundy, mint, ink
+    case noir, ivory, manila, airline, forest, blush, sky, burgundy, mint, ink, lavender
 
     var id: String { rawValue }
 
@@ -80,6 +80,7 @@ enum PassPalette: String, Codable, CaseIterable, Identifiable {
         case .burgundy: "Burgundy"
         case .mint: "Mint"
         case .ink: "Ink Blue"
+        case .lavender: "Lavender"
         }
     }
 
@@ -98,6 +99,7 @@ enum PassPalette: String, Codable, CaseIterable, Identifiable {
         case .burgundy: (Self.rgb(0.36, 0.08, 0.12), Self.rgb(0.22, 0.04, 0.07))
         case .mint: (Self.rgb(0.88, 0.96, 0.92), Self.rgb(0.78, 0.9, 0.84))
         case .ink: (Self.rgb(0.1, 0.14, 0.3), Self.rgb(0.05, 0.08, 0.19))
+        case .lavender: (Self.rgb(0.93, 0.9, 0.99), Self.rgb(0.84, 0.8, 0.96))
         }
     }
 
@@ -108,6 +110,7 @@ enum PassPalette: String, Codable, CaseIterable, Identifiable {
         case .blush: Self.rgb(0.3, 0.12, 0.15)
         case .sky: Self.rgb(0.07, 0.15, 0.3)
         case .mint: Self.rgb(0.08, 0.22, 0.16)
+        case .lavender: Self.rgb(0.2, 0.14, 0.34)
         default: Self.rgb(0.12, 0.12, 0.12)
         }
     }
@@ -121,6 +124,7 @@ enum PassPalette: String, Codable, CaseIterable, Identifiable {
         case .blush: Self.rgb(0.78, 0.3, 0.4)
         case .sky: Self.rgb(0.1, 0.4, 0.8)
         case .mint: Self.rgb(0.1, 0.5, 0.38)
+        case .lavender: Self.rgb(0.45, 0.3, 0.75)
         }
     }
 
