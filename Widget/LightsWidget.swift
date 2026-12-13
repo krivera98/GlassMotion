@@ -46,7 +46,7 @@ enum LightsTimeline {
             return (item.label, item.deviceID.map { panel.states[$0] ?? false } ?? false)
         }
         let view = LightPanelView(size: size, switches: switches, tint: color.tint,
-                                  hand: font == .original ? .marker : NoteHand(font))
+                                  hand: NoteHand(font) ?? .marker)
         let renderer = ImageRenderer(content: view)
         renderer.scale = size.width > 500 || size.height > 500 ? 2.5 : 3
         let targets = shown.enumerated().compactMap { index, item -> LightTarget? in
