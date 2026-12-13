@@ -17,8 +17,9 @@ struct LightsView: View {
                     Section {
                         LightPanelView(size: CGSize(width: 330, height: 154),
                                        switches: preview)
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .frame(maxWidth: .infinity)
-                            .listRowBackground(Color(red: 0.93, green: 0.91, blue: 0.87))
+                            .listRowBackground(Color.clear)
                     }
                 }
                 if panel.isConnected {

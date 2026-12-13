@@ -2,38 +2,40 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-struct LightTarget: Identifiable {
-    let id: UUID
-    let rect: CGRect
+/// One switch on the widget.
+struct LightSlot: Identifiable {
+    let index: Int
+    /// The switch, when it works a bulb; blank switches don't move.
+    let switchID: UUID?
+    let on: Bool
+    var id: Int { index }
 }
 
 struct LightsEntry: TimelineEntry {
     let date: Date
-    /// The plates, levers and labels as one picture, so they keep their colors on a Clear or
-    /// Tinted Home Screen.
+    /// The plate and labels as one picture; the levers are drawn over it so they can move.
     let image: UIImage?
-    /// Tap targets, one per switch that has a bulb.
-    let targets: [LightTarget]
-    /// Shown instead of the plates before anything is set up.
+    let slots: [LightSlot]
+    /// Shown over the plate before anything is set up.
     var message: String?
     var look: WidgetLook = .color
-    var wall: FrameBackdrop = .light
+    var tint: Color?
 }
 
 enum LightsTimeline {
     /// How often the levers catch up with bulbs switched some other way.
     static let refresh: TimeInterval = 15 * 60
 
-    static func entry(size: CGSize, first: Int, look: WidgetLook, wall: FrameBackdrop,
+    static func entry(size: CGSize, first: Int, look: WidgetLook,
                       color: ThemeColor, font: ThemeFont, fetch: Bool) async -> LightsEntry {
         let panel = fetch ? await LightStore.refreshStates() : LightStore.load()
         return await MainActor.run {
-            render(panel, size: size, first: first, look: look, wall: wall, color: color, font: font)
+            render(panel, size: size, first: first, look: look, color: color, font: font)
         }
     }
 
     @MainActor
-    private static func render(_ panel: LightPanel, size: CGSize, first: Int, look: WidgetLook, wall: FrameBackdrop,
+    private static func render(_ panel: LightPanel, size: CGSize, first: Int, look: WidgetLook,
                                color: ThemeColor, font: ThemeFont) -> LightsEntry {
         let size = size.width > 0 ? size : CGSize(width: 364, height: 170)
         let layout = LightPanelLayout(size: size)
@@ -46,12 +48,12 @@ enum LightsTimeline {
             return (item.label, item.deviceID.map { panel.states[$0] ?? false } ?? false)
         }
         let view = LightPanelView(size: size, switches: switches, tint: color.tint,
-                                  hand: NoteHand(font) ?? .marker)
+                                  hand: NoteHand(font) ?? .marker, levers: false)
         let renderer = ImageRenderer(content: view)
         renderer.scale = size.width > 500 || size.height > 500 ? 2.5 : 3
-        let targets = shown.enumerated().compactMap { index, item -> LightTarget? in
-            guard item.deviceID != nil, let column = layout.column(index) else { return nil }
-            return LightTarget(id: item.id, rect: column)
+        let slots = (0..<layout.count).map { index in
+            let item = index < shown.count ? shown[index] : nil
+            return LightSlot(index: index, switchID: item?.deviceID == nil ? nil : item?.id, on: switches[index].on)
         }
         let message: String? = if !panel.isConnected {
             "Open GlassMotion › Lights to connect your bulbs"
@@ -60,8 +62,8 @@ enum LightsTimeline {
         } else {
             nil
         }
-        return LightsEntry(date: .now, image: renderer.uiImage, targets: targets, message: message,
-                           look: look, wall: wall)
+        return LightsEntry(date: .now, image: renderer.uiImage, slots: slots, message: message,
+                           look: look, tint: color.tint)
     }
 }
 
@@ -70,20 +72,30 @@ struct LightsWidgetView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let layout = LightPanelLayout(size: proxy.size)
+            let rendering = entry.look.imageRendering
             ZStack(alignment: .topLeading) {
                 if let image = entry.image {
                     Image(uiImage: image)
                         .resizable()
-                        .widgetAccentedRenderingMode(entry.look.imageRendering)
+                        .widgetAccentedRenderingMode(rendering)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                ForEach(entry.targets) { target in
-                    Button(intent: LightToggleIntent(switchID: target.id)) {
-                        Color.white.opacity(0.001)
-                            .frame(width: target.rect.width, height: target.rect.height)
+                ForEach(entry.slots) { slot in
+                    let target = layout.target(slot.index)
+                    if let id = slot.switchID {
+                        // A toggle, not a button: iOS moves the lever the moment it's tapped,
+                        // before the bulb has answered.
+                        Toggle(isOn: slot.on, intent: LightToggleIntent(switchID: id)) {
+                            EmptyView()
+                        }
+                        .toggleStyle(LeverToggleStyle(layout: layout, target: target.size,
+                                                      tint: entry.tint, rendering: rendering))
+                        .position(x: target.midX, y: target.midY)
+                    } else {
+                        LeverImage(on: false, layout: layout, tint: entry.tint, rendering: rendering)
+                            .position(layout.pivot(slot.index))
                     }
-                    .buttonStyle(.plain)
-                    .position(x: target.rect.midX, y: target.rect.midY)
                 }
                 if let message = entry.message {
                     Text(message)
@@ -93,13 +105,15 @@ struct LightsWidgetView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(.black.opacity(0.55), in: Capsule())
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-                        .padding(.bottom, 6)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                        .padding(.top, 6)
                 }
             }
         }
+        // The plate is the whole widget. On a Clear or Tinted Home Screen iOS takes this away
+        // and the plate picture stays.
         .containerBackground(for: .widget) {
-            entry.wall.view
+            lightPlateColor.colorMultiply(entry.tint ?? .white)
         }
     }
 }

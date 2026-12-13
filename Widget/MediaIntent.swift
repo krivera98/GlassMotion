@@ -307,7 +307,6 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
                 Summary("Show \(\.$content)") {
                     \.$firstSwitch
                     \.$look
-                    \.$backdrop
                     \.$colors
                     \.$font
                 }

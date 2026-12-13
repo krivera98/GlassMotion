@@ -127,7 +127,7 @@ struct GlassProvider: AppIntentTimelineProvider {
 
     private func lightsEntry(_ configuration: SelectMediaIntent, _ context: Context, fetch: Bool) async -> LightsEntry {
         await LightsTimeline.entry(size: context.displaySize, first: configuration.firstSwitch, look: configuration.look,
-                                   wall: configuration.backdrop.backdrop, color: configuration.colors.theme,
+                                   color: configuration.colors.theme,
                                    font: configuration.font.theme, fetch: fetch)
     }
 

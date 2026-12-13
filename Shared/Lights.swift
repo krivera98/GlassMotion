@@ -125,9 +125,15 @@ enum LightStore {
     /// Flips a switch's bulb. The new state is kept even if the bulb doesn't answer, so the
     /// lever moves at once; the next refresh puts it right.
     static func toggle(_ switchID: UUID) async {
+        let panel = load()
+        guard let item = panel.switches.first(where: { $0.id == switchID }), let device = item.deviceID else { return }
+        await set(switchID, on: !(panel.states[device] ?? false))
+    }
+
+    /// Turns a switch's bulb on or off.
+    static func set(_ switchID: UUID, on: Bool) async {
         var panel = load()
         guard let item = panel.switches.first(where: { $0.id == switchID }), let device = item.deviceID else { return }
-        let on = !(panel.states[device] ?? false)
         panel.states[device] = on
         panel.toggled = (panel.toggled ?? [:]).merging([device: .now]) { _, new in new }
         save(panel, reload: false)
@@ -353,11 +359,14 @@ struct TuyaClient {
 
 // MARK: - Tapping a switch
 
-struct LightToggleIntent: AppIntent {
+/// Sets a switch from the widget. A toggle's intent: the widget moves the lever as soon as
+/// it's tapped, then this runs.
+struct LightToggleIntent: SetValueIntent {
     static let title: LocalizedStringResource = "Flip Light Switch"
     static let isDiscoverable = false
 
     @Parameter(title: "Switch") var switchID: String
+    @Parameter(title: "On") var value: Bool
 
     init() {}
 
@@ -366,154 +375,178 @@ struct LightToggleIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        if let id = UUID(uuidString: switchID) { await LightStore.toggle(id) }
+        if let id = UUID(uuidString: switchID) { await LightStore.set(id, on: value) }
         return .result()
     }
 }
 
 // MARK: - Drawing the panel
 
-/// Where the wall plates and switches go for a widget size.
+/// The panel is the whole widget: one plate per size, rendered at the size's usual points,
+/// with the switches in a grid.
 struct LightPanelLayout {
-    struct Plate {
-        let rect: CGRect
-        let gangs: Int
-        /// Index of its first switch.
-        let first: Int
-    }
+    /// The lever sprites are 44 x 84 points, the pivot in the middle.
+    static let leverSize = CGSize(width: 44, height: 84)
 
-    /// The renders: plates 68 points a switch plus 10 each side, 144 tall, with 16 points
-    /// round them for the shadow.
-    static let pad: CGFloat = 16
-    static let gang: CGFloat = 68
-    static let side: CGFloat = 10
-    static let plateHeight: CGFloat = 144
-
-    static func imageSize(gangs: Int) -> CGSize {
-        CGSize(width: gang * CGFloat(gangs) + side * 2 + pad * 2, height: plateHeight + pad * 2)
-    }
-
-    let plates: [Plate]
-    /// Points in the widget per point in the renders.
-    let scale: CGFloat
-
-    var count: Int { plates.reduce(0) { $0 + $1.gangs } }
-
-    /// How many switches a widget of this size shows.
-    static func count(for shape: BoardShape) -> Int {
-        switch shape {
-        case .small: 1
-        case .medium: 3
-        case .large, .wide: 6
-        case .tall: 9
-        }
-    }
+    let shape: BoardShape
+    let size: CGSize
+    /// The plate as rendered, in points.
+    let design: CGSize
+    let columns: Int
+    let rows: Int
 
     init(size: CGSize) {
-        let shape = BoardShape.matching(size)
-        let gangs: [Int] = switch shape {
-        case .small: [1]
-        case .medium: [3]
-        case .large, .wide: [3, 3]
-        case .tall: [3, 3, 3]
+        shape = .matching(size)
+        self.size = size
+        switch shape {
+        case .small: (design, columns, rows) = (CGSize(width: 170, height: 170), 1, 1)
+        case .medium: (design, columns, rows) = (CGSize(width: 364, height: 170), 3, 1)
+        case .large: (design, columns, rows) = (CGSize(width: 364, height: 382), 3, 2)
+        case .tall: (design, columns, rows) = (CGSize(width: 364, height: 594), 3, 3)
+        case .wide: (design, columns, rows) = (CGSize(width: 715, height: 330), 3, 2)
         }
-        let across = shape == .wide
-        let image = Self.imageSize(gangs: gangs[0])
-        // Neighbouring plates share their shadow room.
-        let overlap = Self.pad * 0.6
-        let total = across
-            ? CGSize(width: image.width * CGFloat(gangs.count) - overlap * CGFloat(gangs.count - 1), height: image.height)
-            : CGSize(width: image.width, height: image.height * CGFloat(gangs.count) - overlap * CGFloat(gangs.count - 1))
-        let k = min(size.width * 0.98 / total.width, size.height * 0.99 / total.height)
-        let origin = CGPoint(x: (size.width - total.width * k) / 2, y: (size.height - total.height * k) / 2)
-        var plates: [Plate] = []
-        var first = 0
-        for (index, count) in gangs.enumerated() {
-            let offset = CGFloat(index) * ((across ? image.width : image.height) - overlap) * k
-            let rect = CGRect(x: origin.x + (across ? offset : 0), y: origin.y + (across ? 0 : offset),
-                              width: image.width * k, height: image.height * k)
-            plates.append(Plate(rect: rect, gangs: count, first: first))
-            first += count
-        }
-        self.plates = plates
-        scale = k
     }
 
-    /// The strip of plate a switch takes up, top to bottom: its lever, screws and label.
-    func column(_ index: Int) -> CGRect? {
-        guard let plate = plates.first(where: { index >= $0.first && index < $0.first + $0.gangs }) else { return nil }
-        let g = CGFloat(index - plate.first)
-        return CGRect(x: plate.rect.minX + (Self.pad + Self.side + Self.gang * g) * scale,
-                      y: plate.rect.minY + Self.pad * scale,
-                      width: Self.gang * scale, height: Self.plateHeight * scale)
+    var count: Int { columns * rows }
+    var imageName: String { "lights-\(shape.rawValue)-none" }
+    private var sx: CGFloat { size.width / design.width }
+    private var sy: CGFloat { size.height / design.height }
+    /// Points in the widget per point of the render, for things that keep their shape.
+    var scale: CGFloat { min(sx, sy) }
+
+    /// Where switch `index`'s lever pivots, in widget points (matches job_panels.py).
+    func pivot(_ index: Int) -> CGPoint {
+        let spacing = min(design.width / CGFloat(columns), 104)
+        let row = index / columns, column = index % columns
+        let x = design.width / 2 + (CGFloat(column) - CGFloat(columns - 1) / 2) * spacing
+        let y = design.height * (CGFloat(row) + 0.5) / CGFloat(rows) - 8
+        return CGPoint(x: x * sx, y: y * sy)
+    }
+
+    /// The tap area round a switch.
+    func target(_ index: Int) -> CGRect {
+        let p = pivot(index)
+        let w = min(design.width / CGFloat(columns), 104) * sx, h = 108 * scale
+        return CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h)
+    }
+
+    func label(_ index: Int) -> CGPoint {
+        let p = pivot(index)
+        return CGPoint(x: p.x, y: p.y + 54 * scale)
+    }
+
+    var leverFrame: CGSize {
+        CGSize(width: Self.leverSize.width * scale, height: Self.leverSize.height * scale)
     }
 }
 
-/// The wall plates with their levers up or down and a handwritten tape label under each.
+/// The color of the plate, for the widget's background.
+let lightPlateColor = Color(red: 0.92, green: 0.915, blue: 0.895)
+
+/// The plate and the handwritten tape labels; with `levers`, the levers too (the widget
+/// draws its own levers, so they can move).
 struct LightPanelView: View {
     let size: CGSize
-    /// For each switch shown: its label and whether it's on.
+    /// For each switch: its label and whether it's on.
     let switches: [(label: String, on: Bool)]
     var tint: Color?
     var hand: NoteHand = .marker
     var rendering: WidgetAccentedRenderingMode = .fullColor
+    var levers = true
 
     var body: some View {
         let layout = LightPanelLayout(size: size)
         ZStack(alignment: .topLeading) {
-            ForEach(0..<layout.plates.count, id: \.self) { index in
-                plate(layout.plates[index], layout: layout)
-            }
-            ForEach(0..<min(layout.count, switches.count), id: \.self) { index in
-                if let column = layout.column(index) {
-                    label(switches[index].label, in: column, scale: layout.scale, index: index)
+            RenderedLayer(name: layout.imageName, size: size, rendering: rendering)
+                .colorMultiply(tint ?? .white)
+            ForEach(0..<layout.count, id: \.self) { index in
+                let item = index < switches.count ? switches[index] : (label: "", on: false)
+                if levers {
+                    LeverImage(on: item.on, layout: layout, tint: tint, rendering: rendering)
+                        .position(layout.pivot(index))
+                }
+                if !item.label.isEmpty {
+                    label(item.label, at: layout.label(index), scale: layout.scale, index: index)
                 }
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func plate(_ plate: LightPanelLayout.Plate, layout: LightPanelLayout) -> some View {
-        let name = "switch-\(plate.gangs)"
-        return ZStack(alignment: .topLeading) {
-            RenderedLayer(name: "\(name)-off", size: plate.rect.size, rendering: rendering)
-            ForEach(0..<plate.gangs, id: \.self) { g in
-                let index = plate.first + g
-                if index < switches.count, switches[index].on {
-                    // The "on" render, only over this switch's strip.
-                    let k = layout.scale
-                    let strip = CGRect(x: (LightPanelLayout.pad + LightPanelLayout.side + LightPanelLayout.gang * CGFloat(g)) * k,
-                                       y: 0, width: LightPanelLayout.gang * k, height: plate.rect.height)
-                    RenderedLayer(name: "\(name)-on", size: plate.rect.size, rendering: rendering)
-                        .mask(alignment: .topLeading) {
-                            Rectangle()
-                                .frame(width: strip.width, height: strip.height)
-                                .offset(x: strip.minX)
-                        }
-                }
-            }
-        }
-        .frame(width: plate.rect.width, height: plate.rect.height, alignment: .topLeading)
-        .colorMultiply(tint ?? .white)
-        .offset(x: plate.rect.minX, y: plate.rect.minY)
-    }
-
-    /// A strip of masking tape across the bottom of the plate, written on in pen.
-    private func label(_ text: String, in column: CGRect, scale k: CGFloat, index: Int) -> some View {
-        let tape = CGSize(width: 58 * k, height: 17 * k)
+    /// A strip of masking tape under the switch, written on in pen.
+    private func label(_ text: String, at point: CGPoint, scale k: CGFloat, index: Int) -> some View {
+        let tape = CGSize(width: 62 * k, height: 18 * k)
         let tilt = [-2.5, 1.8, -1.2, 2.6, -2.0, 1.1, -2.8, 2.2, -0.8][index % 9]
         return ZStack {
             // The tape render has a little room round the tape for its shadow.
             RenderedLayer(name: index % 2 == 0 ? "tape-1" : "tape-2",
                           size: CGSize(width: tape.width * 1.15, height: tape.width * 1.15 * 128 / 340), rendering: rendering)
-            Text(text.isEmpty ? " " : text)
-                .font(hand.font(9.5 * k))
+            Text(text)
+                .font(hand.font(10 * k))
                 .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.2).opacity(0.9))
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
                 .frame(width: tape.width * 0.9, height: tape.height)
         }
         .rotationEffect(.degrees(tilt))
-        .position(x: column.midX, y: column.minY + 125 * k)
+        .position(point)
+    }
+}
+
+/// One toggle lever, up or down, with its shadow.
+struct LeverImage: View {
+    let on: Bool
+    let layout: LightPanelLayout
+    var tint: Color?
+    var rendering: WidgetAccentedRenderingMode = .fullColor
+
+    var body: some View {
+        RenderedLayer(name: on ? "lever-up" : "lever-down", size: layout.leverFrame, rendering: rendering)
+            .colorMultiply(tint ?? .white)
+    }
+}
+
+/// Flipping: the old lever folds into the slot as the new one swings out of it.
+struct LeverFlip: ViewModifier {
+    let folded: Bool
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(x: 1, y: folded ? 0.08 : 1, anchor: .center)
+            .opacity(folded ? 0.4 : 1)
+    }
+}
+
+extension AnyTransition {
+    static var leverFlip: AnyTransition {
+        .modifier(active: LeverFlip(folded: true), identity: LeverFlip(folded: false))
+    }
+}
+
+/// A lever the widget's Toggle draws: it flips the moment it's tapped.
+struct LeverToggleStyle: ToggleStyle {
+    let layout: LightPanelLayout
+    let target: CGSize
+    var tint: Color?
+    var rendering: WidgetAccentedRenderingMode = .fullColor
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            ZStack {
+                Color.white.opacity(0.001)
+                if configuration.isOn {
+                    LeverImage(on: true, layout: layout, tint: tint, rendering: rendering)
+                        .transition(.leverFlip)
+                } else {
+                    LeverImage(on: false, layout: layout, tint: tint, rendering: rendering)
+                        .transition(.leverFlip)
+                }
+            }
+            .frame(width: target.width, height: target.height)
+            .animation(.spring(duration: 0.3, bounce: 0.35), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.impact(weight: .medium), trigger: configuration.isOn)
     }
 }
