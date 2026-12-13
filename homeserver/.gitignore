@@ -1,0 +1,5 @@
+# Made on the server; never commit them (they hold your accounts and passwords).
+homeassistant/
+mosquitto/data/
+mosquitto/log/
+mosquitto/config/passwd

@@ -52,7 +52,23 @@ struct LightSwitch: Codable, Identifiable, Equatable {
     var label = ""
 }
 
+/// Where the bulbs are run from.
+enum LightHub: String, Codable, CaseIterable, Identifiable {
+    /// Your own Home Assistant server: bulbs flashed with OpenBeken or Tasmota, or anything
+    /// else it controls. No cloud.
+    case homeAssistant
+    /// Tuya's cloud, for bulbs still on their factory software (Merkury, Geeni, Smart Life).
+    case tuya
+
+    var id: String { rawValue }
+    var title: String { self == .homeAssistant ? "Home Assistant" : "Tuya Cloud" }
+}
+
 struct LightPanel: Codable {
+    /// Optional so panels saved before Home Assistant was offered still load (as Tuya).
+    var hub: LightHub?
+    /// Home Assistant's address, e.g. http://192.168.1.20:8123.
+    var homeAssistantURL: String?
     var accessID = ""
     var region: TuyaRegion = .us
     var switches: [LightSwitch] = []
@@ -67,13 +83,29 @@ struct LightPanel: Codable {
     var toggled: [String: Date]? = [:]
     var lastError: String?
 
-    var isConnected: Bool { !accessID.isEmpty && SharedSecrets.get(LightStore.secretKey) != nil }
+    var activeHub: LightHub { hub ?? .tuya }
+
+    var isConnected: Bool {
+        switch activeHub {
+        case .tuya: !accessID.isEmpty && SharedSecrets.get(LightStore.secretKey) != nil
+        case .homeAssistant: !(homeAssistantURL ?? "").isEmpty && SharedSecrets.get(LightStore.homeAssistantKey) != nil
+        }
+    }
+
+    /// The client for the hub in use.
+    func client() throws -> any LightHubClient {
+        switch activeHub {
+        case .tuya: try TuyaClient(panel: self)
+        case .homeAssistant: try HomeAssistantClient(panel: self)
+        }
+    }
 
     func device(_ id: String?) -> LightDevice? { devices.first { $0.id == id } }
 }
 
 enum LightStore {
     static let secretKey = "tuya.secret"
+    static let homeAssistantKey = "homeassistant.token"
 
     private static var folder: URL {
         let base = MediaStore.groupContainerURL
@@ -105,14 +137,11 @@ enum LightStore {
         let ids = Array(Set(panel.switches.compactMap(\.deviceID)))
         guard !ids.isEmpty else { return panel }
         do {
-            let client = try TuyaClient(panel: panel)
-            let status = try await client.status(of: ids)
-            for (id, values) in status {
-                if let code = TuyaClient.switchCode(in: values) {
-                    panel.codes[id] = code
-                    let recent = panel.toggled?[id].map { Date.now.timeIntervalSince($0) < 20 } ?? false
-                    if let on = values[code] as? Bool, !recent { panel.states[id] = on }
-                }
+            let client = try panel.client()
+            let states = try await client.states(of: ids, codes: &panel.codes)
+            for (id, on) in states {
+                let recent = panel.toggled?[id].map { Date.now.timeIntervalSince($0) < 20 } ?? false
+                if !recent { panel.states[id] = on }
             }
             panel.lastError = nil
         } catch {
@@ -138,8 +167,7 @@ enum LightStore {
         panel.toggled = (panel.toggled ?? [:]).merging([device: .now]) { _, new in new }
         save(panel, reload: false)
         do {
-            let client = try TuyaClient(panel: panel)
-            try await client.set(device, code: panel.codes[device] ?? "switch_led", on: on)
+            try await panel.client().set(device, code: panel.codes[device], on: on)
             panel.lastError = nil
         } catch {
             panel.lastError = error.localizedDescription
@@ -196,6 +224,116 @@ enum SharedSecrets {
 }
 
 // MARK: - Tuya cloud
+
+/// What the switches need from a hub.
+protocol LightHubClient {
+    /// Every light and switch the hub has.
+    func devices() async throws -> [LightDevice]
+    /// On or off for each device; `codes` keeps whatever the hub needs to switch it.
+    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool]
+    func set(_ id: String, code: String?, on: Bool) async throws
+}
+
+extension TuyaClient: LightHubClient {
+    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool] {
+        var out: [String: Bool] = [:]
+        for (id, values) in try await status(of: ids) {
+            if let code = Self.switchCode(in: values) {
+                codes[id] = code
+                if let on = values[code] as? Bool { out[id] = on }
+            }
+        }
+        return out
+    }
+
+    func set(_ id: String, code: String?, on: Bool) async throws {
+        try await set(id, code: code ?? "switch_led", on: on)
+    }
+}
+
+/// Home Assistant's REST API, with a long-lived access token (Profile › Security in Home
+/// Assistant). Device ids are entity ids, like light.bedroom.
+struct HomeAssistantClient: LightHubClient {
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    let base: URL
+    let token: String
+
+    init(panel: LightPanel) throws {
+        guard let token = SharedSecrets.get(LightStore.homeAssistantKey) else {
+            throw Failure(message: "Not connected to Home Assistant yet.")
+        }
+        try self.init(address: panel.homeAssistantURL ?? "", token: token)
+    }
+
+    init(address: String, token: String) throws {
+        var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.contains("://") { text = "http://" + text }
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let url = URL(string: text), url.host != nil else {
+            throw Failure(message: "That Home Assistant address doesn't look right.")
+        }
+        base = url
+        self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Domains whose entities can be switched on and off.
+    static let switchable: Set<String> = ["light", "switch", "fan", "input_boolean"]
+
+    private func send(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> Any {
+        var request = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 10)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw Failure(message: "Couldn't reach Home Assistant at \(base.absoluteString). Away from home, it needs Tailscale (or your own remote access) turned on.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw Failure(message: "Home Assistant didn't accept the token.") }
+        guard (200..<300).contains(status) else { throw Failure(message: "Home Assistant said \(status).") }
+        return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
+    }
+
+    func devices() async throws -> [LightDevice] {
+        let list = try await send("GET", "api/states") as? [[String: Any]] ?? []
+        return list.compactMap { entity -> LightDevice? in
+            guard let id = entity["entity_id"] as? String,
+                  let domain = id.split(separator: ".").first.map(String.init),
+                  Self.switchable.contains(domain) else { return nil }
+            let attributes = entity["attributes"] as? [String: Any] ?? [:]
+            let name = attributes["friendly_name"] as? String ?? id
+            let state = entity["state"] as? String ?? ""
+            return LightDevice(id: id, name: name, category: domain, online: state != "unavailable")
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool] {
+        let wanted = Set(ids)
+        let list = try await send("GET", "api/states") as? [[String: Any]] ?? []
+        var out: [String: Bool] = [:]
+        for entity in list {
+            guard let id = entity["entity_id"] as? String, wanted.contains(id),
+                  let state = entity["state"] as? String else { continue }
+            if state == "on" || state == "off" { out[id] = state == "on" }
+        }
+        return out
+    }
+
+    func set(_ id: String, code: String?, on: Bool) async throws {
+        let domain = id.split(separator: ".").first.map(String.init) ?? "homeassistant"
+        _ = try await send("POST", "api/services/\(domain)/\(on ? "turn_on" : "turn_off")", body: ["entity_id": id])
+    }
+}
 
 /// Tuya's cloud API (developer.tuya.com), with the person's own cloud project: requests are
 /// signed with HMAC-SHA256 of the client id, token, time and request.

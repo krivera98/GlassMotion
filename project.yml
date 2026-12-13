@@ -46,7 +46,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
         NSCameraUsageDescription: GlassMotion reads the barcode on your boarding pass to fill in your flight. Nothing leaves your phone.
         LSSupportsOpeningDocumentsInPlace: false
-        NSLocalNetworkUsageDescription: GlassMotion connects to your Jellyfin server on your home network to find the last film you watched.
+        NSLocalNetworkUsageDescription: GlassMotion connects to your Jellyfin server to find the last film you watched, and to Home Assistant for the light switches.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
@@ -95,6 +95,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         AppGroupID: $(APP_GROUP_ID)
         NSWidgetWantsLocation: true
+        NSLocalNetworkUsageDescription: The light switches talk to Home Assistant on your home network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
         NSLocationWhenInUseUsageDescription: The Sky Above You widget uses your location to draw the sky where you are.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

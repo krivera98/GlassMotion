@@ -9,6 +9,8 @@ struct LightsView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var showSteps = false
+    @State private var showHomeSteps = false
+    @State private var token = ""
 
     var body: some View {
         NavigationStack {
@@ -34,6 +36,7 @@ struct LightsView: View {
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .sheet(isPresented: $showSteps) { TuyaSteps() }
+            .sheet(isPresented: $showHomeSteps) { HomeAssistantSteps() }
             .task {
                 if panel.isConnected {
                     panel = await LightStore.refreshStates()
@@ -103,7 +106,82 @@ struct LightsView: View {
 
     // MARK: Connecting
 
+    private var hubBinding: Binding<LightHub> {
+        Binding {
+            panel.activeHub
+        } set: { hub in
+            guard hub != panel.activeHub else { return }
+            // The other hub's bulbs have other ids: keep the switches and labels, pick bulbs again.
+            panel.hub = hub
+            panel.devices = []
+            panel.states = [:]
+            panel.codes = [:]
+            for index in panel.switches.indices { panel.switches[index].deviceID = nil }
+            message = nil
+            save()
+        }
+    }
+
+    @ViewBuilder
     private var connectSection: some View {
+        Section {
+            Picker("Bulbs run by", selection: hubBinding) {
+                ForEach(LightHub.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        } footer: {
+            Text(panel.activeHub == .homeAssistant
+                 ? "Your own Home Assistant server: bulbs flashed with OpenBeken or Tasmota, with no cloud or subscription."
+                 : "Tuya's cloud, for bulbs still on their factory software.")
+        }
+        if panel.activeHub == .homeAssistant {
+            homeAssistantSection
+        } else {
+            tuyaSection
+        }
+    }
+
+    private var homeAssistantSection: some View {
+        Section {
+            Button {
+                showHomeSteps = true
+            } label: {
+                Label("Setting up the server and bulbs", systemImage: "questionmark.circle")
+            }
+            TextField("Address, e.g. http://192.168.1.20:8123", text: Binding {
+                panel.homeAssistantURL ?? ""
+            } set: {
+                panel.homeAssistantURL = $0
+            })
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .font(.body.monospaced())
+            SecureField(panel.isConnected ? "Access token (saved)" : "Long-lived access token", text: $token)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.body.monospaced())
+            Button(panel.isConnected ? "Reconnect" : "Connect") {
+                Task { await connect() }
+            }
+            .disabled((panel.homeAssistantURL ?? "").isEmpty || (token.isEmpty && !panel.isConnected))
+            if panel.isConnected {
+                Button("Disconnect", role: .destructive) {
+                    SharedSecrets.set(nil, for: LightStore.homeAssistantKey)
+                    panel.devices = []
+                    panel.states = [:]
+                    save()
+                    message = "Disconnected. The switches and their labels are kept."
+                }
+            }
+        } header: {
+            Text("Home Assistant")
+        } footer: {
+            Text("Make the token in Home Assistant: your profile › Security › Long-lived access tokens. It's kept in the Keychain, shared only with the widget. Away from home, the widget reaches the server through Tailscale.")
+        }
+    }
+
+    private var tuyaSection: some View {
         Section {
             Button {
                 showSteps = true
@@ -144,7 +222,12 @@ struct LightsView: View {
     private func connect() async {
         busy = true
         defer { busy = false }
-        if !secret.isEmpty {
+        if panel.activeHub == .homeAssistant {
+            if !token.isEmpty {
+                SharedSecrets.set(token, for: LightStore.homeAssistantKey)
+                token = ""
+            }
+        } else if !secret.isEmpty {
             SharedSecrets.set(secret, for: LightStore.secretKey)
             secret = ""
         }
@@ -156,12 +239,11 @@ struct LightsView: View {
         busy = true
         defer { busy = false }
         do {
-            let client = try TuyaClient(panel: panel)
-            let devices = try await client.devices()
+            let devices = try await panel.client().devices()
             panel.devices = devices
             if panel.switches.isEmpty {
                 // Start with a switch for each light found.
-                let lights = devices.filter { ["dj", "dd", "xdd", "fwd", "dc", "tgq", "tgkg", "kg", "cz", "pc"].contains($0.category) }
+                let lights = devices.filter { ["light", "dj", "dd", "xdd", "fwd", "dc", "tgq", "tgkg", "kg", "cz", "pc"].contains($0.category) }
                 panel.switches = (lights.isEmpty ? devices : lights).prefix(12).map {
                     LightSwitch(deviceID: $0.id, label: Self.shortLabel($0.name))
                 }
@@ -170,7 +252,9 @@ struct LightsView: View {
             save()
             panel = await LightStore.refreshStates()
             message = devices.isEmpty
-                ? "Connected, but no bulbs came back. Check that your Smart Life account is linked to the project (step 4) and the data center matches."
+                ? (panel.activeHub == .homeAssistant
+                    ? "Connected, but Home Assistant has no lights or switches yet. Add the bulbs there first (see Setting up)."
+                    : "Connected, but no bulbs came back. Check that your Smart Life account is linked to the project (step 4) and the data center matches.")
                 : "Found \(devices.count) device\(devices.count == 1 ? "" : "s")."
         } catch {
             message = error.localizedDescription
@@ -179,6 +263,8 @@ struct LightsView: View {
 
     private func save() {
         var latest = LightStore.load()
+        latest.hub = panel.hub
+        latest.homeAssistantURL = panel.homeAssistantURL
         latest.accessID = panel.accessID
         latest.region = panel.region
         latest.switches = panel.switches
@@ -253,6 +339,47 @@ private struct TuyaSteps: View {
                 }
             }
             .navigationTitle("Connect Merkury Bulbs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+
+    private func step(_ number: Int, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.headline)
+                .frame(width: 28, height: 28)
+                .background(Color.accentColor.opacity(0.18), in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// The short version of docs/home-assistant.md in the GlassMotion repository.
+private struct HomeAssistantSteps: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                step(1, "Run Home Assistant on your server",
+                     "The homeserver folder in the GlassMotion repository has a Docker Compose file that runs Home Assistant and Mosquitto (the MQTT broker the bulbs talk to). Copy it to the server, make the MQTT user (see docs/home-assistant.md) and run docker compose up -d. Open http://your-server:8123 and make your account.")
+                step(2, "Flash the bulbs",
+                     "With tuya-cloudcutter on a Linux machine with Wi-Fi (the server works if it has Wi-Fi), put each bulb in pairing mode (switch it off and on 3 times) and flash OpenBeken. Check your bulb model in cloudcutter's device list first: newer firmware may need the bulb opened.")
+                step(3, "Put the bulbs on your Wi-Fi",
+                     "Each flashed bulb opens its own Wi-Fi network (OpenBeken_...). Join it, open 192.168.4.1, and enter your Wi-Fi. Then in its Config › MQTT, enter the server's address, port 1883 and the MQTT user, and turn on Home Assistant Discovery.")
+                step(4, "Add MQTT in Home Assistant",
+                     "Settings › Devices & Services › Add Integration › MQTT, broker: localhost, port 1883, with the same user. The bulbs appear as lights. Rename them there.")
+                step(5, "Connect GlassMotion",
+                     "In Home Assistant, open your profile › Security › Long-lived access tokens › Create. Paste it here with the server's address and tap Connect.")
+                step(6, "Away from home (optional)",
+                     "Install Tailscale on the server and the iPhone, and use the server's Tailscale address (100.x.x.x:8123) here instead. Free, and nothing is opened to the internet.")
+            }
+            .navigationTitle("Home Assistant")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
