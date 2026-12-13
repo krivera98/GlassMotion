@@ -17,7 +17,7 @@ struct GlassMotionWidget: Widget {
             GlassWidgetView(entry: entry)
         }
         .configurationDisplayName("GlassMotion")
-        .description("A photo, GIF or video in a frame, a bulletin board, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
+        .description("A photo, GIF or video in a frame, a bulletin board, light switches for your smart bulbs, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
         .supportedFamilies(Self.families)
         // Edge to edge: no padding around the picture.
         .contentMarginsDisabled()
@@ -43,6 +43,7 @@ enum GlassEntryContent {
     case sky(SkyEntry)
     case pass(PassEntry)
     case board(BoardEntry)
+    case lights(LightsEntry)
 }
 
 struct GlassEntry: TimelineEntry {
@@ -59,6 +60,7 @@ struct GlassWidgetView: View {
         case .sky(let sky): SkyWidgetView(entry: sky)
         case .pass(let pass): PassWidgetView(entry: pass)
         case .board(let board): BoardWidgetView(entry: board)
+        case .lights(let lights): LightsWidgetView(entry: lights)
         }
     }
 }
@@ -81,6 +83,8 @@ struct GlassProvider: AppIntentTimelineProvider {
             return GlassEntry(date: .now, content: .pass(entry))
         case .board:
             return GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))
+        case .lights:
+            return GlassEntry(date: .now, content: .lights(await lightsEntry(configuration, context, fetch: false)))
         }
     }
 
@@ -112,7 +116,19 @@ struct GlassProvider: AppIntentTimelineProvider {
             let entry = await boardEntry(configuration, context)
             return Timeline(entries: [GlassEntry(date: .now, content: .board(entry))],
                             policy: entry.expires.map { .after($0) } ?? .never)
+        case .lights:
+            // After a tap the lever shows the new position straight away; the bulbs are asked
+            // again every so often in case they were switched some other way.
+            let entry = await lightsEntry(configuration, context, fetch: !context.isPreview)
+            return Timeline(entries: [GlassEntry(date: .now, content: .lights(entry))],
+                            policy: .after(.now.addingTimeInterval(LightsTimeline.refresh)))
         }
+    }
+
+    private func lightsEntry(_ configuration: SelectMediaIntent, _ context: Context, fetch: Bool) async -> LightsEntry {
+        await LightsTimeline.entry(size: context.displaySize, first: configuration.firstSwitch, look: configuration.look,
+                                   wall: configuration.backdrop.backdrop, color: configuration.colors.theme,
+                                   font: configuration.font.theme, fetch: fetch)
     }
 
     private func boardEntry(_ configuration: SelectMediaIntent, _ context: Context) async -> BoardEntry {

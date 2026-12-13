@@ -22,6 +22,9 @@ struct GlassMotionApp: App {
                 BoardsView(request: $boardRequest)
                     .tabItem { Label("Board", systemImage: "pin") }
                     .tag(3)
+                LightsView()
+                    .tabItem { Label("Lights", systemImage: "lightswitch.on") }
+                    .tag(4)
             }
             // A Wallet boarding pass shared to GlassMotion (Files or Mail > Share > GlassMotion).
             .onOpenURL { url in

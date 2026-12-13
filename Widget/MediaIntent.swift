@@ -180,12 +180,13 @@ enum FrameBackdropChoice: String, AppEnum {
 
 /// What the widget shows.
 enum WidgetContent: String, AppEnum {
-    case media, sky, pass, board
+    case media, sky, pass, board, lights
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
     static let caseDisplayRepresentations: [WidgetContent: DisplayRepresentation] = [
         .media: "Photo, GIF or Video",
         .board: "Bulletin Board",
+        .lights: "Light Switches",
         .sky: "Sky Map",
         .pass: "Pass",
     ]
@@ -262,6 +263,9 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
     @Parameter(title: "Board Background", default: .board)
     var boardBackdrop: BoardBackdropChoice
 
+    @Parameter(title: "First Switch", default: 1, inclusiveRange: (1, 12))
+    var firstSwitch: Int
+
     @Parameter(title: "Map Style", default: .app)
     var skyLook: SkyLookChoice
 
@@ -295,6 +299,15 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
                     \.$board
                     \.$boardBackdrop
                     \.$look
+                    \.$colors
+                    \.$font
+                }
+            }
+            Case(.lights) {
+                Summary("Show \(\.$content)") {
+                    \.$firstSwitch
+                    \.$look
+                    \.$backdrop
                     \.$colors
                     \.$font
                 }
