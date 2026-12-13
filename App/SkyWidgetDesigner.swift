@@ -55,7 +55,7 @@ struct SkyWidgetDesigner: View {
             Section {
                 Button {
                     settings.save()
-                    WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
+                    WidgetCenter.shared.reloadAllTimelines()
                     withAnimation { saved = true }
                 } label: {
                     Label(saved ? "Saved" : "Save for the Widget",

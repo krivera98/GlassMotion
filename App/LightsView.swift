@@ -97,7 +97,7 @@ struct LightsView: View {
             await LightStore.toggle(item.id)
             panel = LightStore.load()
             message = panel.lastError
-            WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 

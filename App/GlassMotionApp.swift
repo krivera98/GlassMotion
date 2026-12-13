@@ -39,7 +39,7 @@ struct GlassMotionApp: App {
                     var passes = PassStore.load()
                     passes.flight = found.apply(to: passes.flight)
                     PassStore.save(passes)
-                    WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
+                    WidgetCenter.shared.reloadAllTimelines()
                     NotificationCenter.default.post(name: .passesChanged, object: nil)
                     tab = 2
                 }

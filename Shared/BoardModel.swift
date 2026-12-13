@@ -628,12 +628,12 @@ enum BoardStore {
         guard let data = try? JSONEncoder().encode(board) else { return }
         try? data.write(to: folder(for: board.id).appendingPathComponent("board.json"), options: .atomic)
         removeUnusedPhotos(of: board)
-        if reload { WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget") }
+        if reload { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     static func delete(_ id: UUID) {
         try? FileManager.default.removeItem(at: rootURL.appendingPathComponent(id.uuidString, isDirectory: true))
-        WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Saves a photo for a board, no bigger than the widget will ever need, and returns its name.

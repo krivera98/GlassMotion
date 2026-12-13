@@ -92,7 +92,7 @@ enum LightStore {
     static func save(_ panel: LightPanel, reload: Bool = true) {
         guard let data = try? JSONEncoder().encode(panel) else { return }
         try? data.write(to: folder.appendingPathComponent("panel.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        if reload { WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget") }
+        if reload { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     static var secretsFolder: URL { folder }

@@ -264,7 +264,7 @@ struct PassView: View {
 
     private func save() {
         PassStore.save(passes)
-        WidgetCenter.shared.reloadTimelines(ofKind: "GlassMotionWidget")
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Picks up a newly logged film or book when the tab opens or is pulled down.
