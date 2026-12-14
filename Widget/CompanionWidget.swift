@@ -82,14 +82,13 @@ enum CompanionTimeline {
         return await MainActor.run {
             let shape = BoardShape.matching(size)
             let side = figureSide(shape: shape, size: size)
+            // The room, drawn once by day and once by night if the timeline needs both.
             var backdrops: [Bool: UIImage] = [:]
-            func backdrop(night: Bool) -> UIImage? {
-                if let image = backdrops[night] { return image }
-                let renderer = ImageRenderer(content: CompanionRoomView(room: room, night: night).frame(width: size.width, height: size.height))
+            for night in Set(sorted.map { CompanionSchedule.isNight($0) }) {
+                let renderer = ImageRenderer(content: CompanionRoomView(room: room, night: night)
+                    .frame(width: size.width, height: size.height))
                 renderer.scale = 2
-                let image = renderer.uiImage
-                backdrops[night] = image
-                return image
+                backdrops[night] = renderer.uiImage
             }
             let list = agenda.events.prefix(3) + CompanionBrain.todayList(agenda, at: now).prefix(4)
             return sorted.map { date in
@@ -101,7 +100,7 @@ enum CompanionTimeline {
                     date: date, room: room, shape: shape, present: present, whereabouts: stay.room,
                     asleep: stay.asleep, night: night, name: state.name, moment: moment,
                     frames: present ? CompanionFrames.frames(moment.animation, side: side) : [],
-                    backdrop: backdrop(night: night), agenda: Array(list),
+                    backdrop: backdrops[night], agenda: Array(list),
                     canSeeAgenda: CompanionAgenda.canReadEvents || CompanionAgenda.canReadReminders,
                     look: look)
             }
