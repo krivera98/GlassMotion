@@ -33,6 +33,13 @@ enum SkyStore {
         }
     }
 
+    /// How long ago the saved location was found, or nil when there is none.
+    static func savedLocationAge() -> TimeInterval? {
+        guard let data = try? Data(contentsOf: locationURL),
+              let saved = try? JSONDecoder().decode(SavedLocation.self, from: data) else { return nil }
+        return Date().timeIntervalSince(saved.date)
+    }
+
     static func savedObserver() -> Observer? {
         guard let data = try? Data(contentsOf: locationURL) else { return nil }
         return (try? JSONDecoder().decode(SavedLocation.self, from: data))?.observer

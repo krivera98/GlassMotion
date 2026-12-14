@@ -297,17 +297,34 @@ enum PassStore {
 
     static var posterURL: URL? { folder?.appendingPathComponent("poster.jpg") }
 
+    /// The poster is drawn at most about 150 x 225 points, on the large ticket.
+    static let posterMaxPixels = 900
+
     static func poster() -> UIImage? {
-        posterURL.flatMap { UIImage(contentsOfFile: $0.path) }
+        posterURL.flatMap { ImageLoading.decode($0, maxPixelSide: posterMaxPixels) }
     }
 
     static func savePoster(_ image: UIImage?) {
         guard let url = posterURL else { return }
-        if let data = image?.jpegData(compressionQuality: 0.85) {
+        // Saved no bigger than it's drawn: a photo from the library can be 12 megapixels.
+        if let data = image.map(shrunk)?.jpegData(compressionQuality: 0.85) {
             try? data.write(to: url, options: .atomic)
         } else {
             try? FileManager.default.removeItem(at: url)
         }
+    }
+}
+
+private func shrunk(_ image: UIImage) -> UIImage {
+    let long = max(image.size.width, image.size.height) * image.scale
+    let limit = CGFloat(PassStore.posterMaxPixels)
+    guard long > limit else { return image }
+    let k = limit / long
+    let size = CGSize(width: (image.size.width * image.scale * k).rounded(), height: (image.size.height * image.scale * k).rounded())
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: size))
     }
 }
 

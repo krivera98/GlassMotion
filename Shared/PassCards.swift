@@ -164,7 +164,7 @@ struct PaperLight: View {
     var pad: CGFloat = 12
 
     var body: some View {
-        if let image = UIImage(named: name) {
+        if let image = RenderCache.image(name, fitting: CGSize(width: size.width + pad * 2, height: size.height + pad * 2)) {
             Image(uiImage: image)
                 .resizable()
                 .frame(width: size.width + pad * 2, height: size.height + pad * 2)

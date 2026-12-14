@@ -24,11 +24,11 @@ struct LightsEntry: TimelineEntry {
 
 enum LightsTimeline {
     /// How often the levers catch up with bulbs switched some other way.
-    static let refresh: TimeInterval = 15 * 60
+    static let refresh: TimeInterval = 30 * 60
 
     static func entry(size: CGSize, first: Int, look: WidgetLook,
                       color: ThemeColor, font: ThemeFont, fetch: Bool) async -> LightsEntry {
-        let panel = fetch ? await LightStore.refreshStates() : LightStore.load()
+        let panel = fetch ? await LightStore.refreshStates(maxAge: 120) : LightStore.load()
         return await MainActor.run {
             render(panel, size: size, first: first, look: look, color: color, font: font)
         }

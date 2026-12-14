@@ -74,7 +74,7 @@ struct GlassProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: SelectMediaIntent, in context: Context) async -> GlassEntry {
         switch configuration.content {
         case .media:
-            return GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration)))
+            return GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration, size: context.displaySize)))
         case .sky:
             let settings = resolvedSkySettings(look: configuration.skyLook, labels: configuration.labels)
             return GlassEntry(date: .now, content: .sky(SkyTimeline.snapshot(settings, color: configuration.colors.theme,
@@ -94,7 +94,7 @@ struct GlassProvider: AppIntentTimelineProvider {
         case .media:
             // One entry is enough: the animation runs by itself (see AnimatedFramesView).
             // The app reloads the widget when media is added, renamed or deleted.
-            return Timeline(entries: [GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration)))],
+            return Timeline(entries: [GlassEntry(date: .now, content: .media(MediaTimeline.entry(for: configuration, size: context.displaySize)))],
                             policy: .never)
         case .sky:
             let settings = resolvedSkySettings(look: configuration.skyLook, labels: configuration.labels)
@@ -168,15 +168,18 @@ struct MediaEntry: TimelineEntry {
 }
 
 enum MediaTimeline {
-    static func entry(for configuration: SelectMediaIntent) -> MediaEntry {
+    static func entry(for configuration: SelectMediaIntent, size: CGSize) -> MediaEntry {
         MediaStore.leaveNote(from: "widget")
         let item = configuration.media.flatMap { MediaStore.item(id: $0.id) }
             ?? MediaStore.allItems().first
-        let frames = item.map { MediaStore.loadFrames(for: $0) } ?? []
-        let extras = [configuration.media2, configuration.media3].compactMap { choice -> MediaClip? in
-            guard let choice, let extra = MediaStore.item(id: choice.id) else { return nil }
-            let frames = MediaStore.loadFrames(for: extra)
-            return frames.isEmpty ? nil : MediaClip(item: extra, frames: frames)
+        // The second and third photos only show in frames that hold more than one.
+        let extraItems = configuration.frame == .plain ? [] : [configuration.media2, configuration.media3]
+            .compactMap { $0.flatMap { MediaStore.item(id: $0.id) } }
+        let size = size.width > 0 ? size : CGSize(width: 364, height: 382)
+        let loaded = MediaStore.widgetFrames(for: [item].compactMap { $0 } + extraItems, size: size)
+        let frames = item == nil ? [] : loaded.first ?? []
+        let extras = zip(extraItems, loaded.dropFirst(item == nil ? 0 : 1)).compactMap { extra, frames -> MediaClip? in
+            frames.isEmpty ? nil : MediaClip(item: extra, frames: frames)
         }
         return MediaEntry(
             date: .now,

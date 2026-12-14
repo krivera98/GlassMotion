@@ -229,10 +229,47 @@ enum MediaStore {
         return try? JSONDecoder().decode(MediaItem.self, from: data)
     }
 
-    static func loadFrames(for item: MediaItem) -> [UIImage] {
+    /// The frames, decoded now, with their long side at most `maxPixelSide` (as saved when
+    /// nil).
+    static func loadFrames(for item: MediaItem, maxPixelSide: Int? = nil) -> [UIImage] {
         (0..<item.frameCount).compactMap {
-            UIImage(contentsOfFile: frameURL(for: item.id, index: $0).path)
+            ImageLoading.decode(frameURL(for: item.id, index: $0), maxPixelSide: maxPixelSide)
         }
+    }
+
+    /// The long side, in pixels, that a picture needs to fill `size` points: no bigger,
+    /// since every extra pixel is memory and drawing work.
+    static func pixelSide(for item: MediaItem, filling size: CGSize) -> Int {
+        guard item.pixelWidth > 0, item.pixelHeight > 0, size.width > 0, size.height > 0 else { return 600 }
+        let w = CGFloat(item.pixelWidth), h = CGFloat(item.pixelHeight)
+        let cover = max(size.width / w, size.height / h)
+        return Int((max(w, h) * cover * ImageLoading.screenScale).rounded(.up))
+    }
+
+    /// Frames for a widget showing these items at `size`: each filling it at most, all
+    /// together within `budget` decoded pixels (4 bytes each; the same as one item's import
+    /// budget in FrameExtractor), so the widget stays under its memory limit even with a
+    /// second and third photo. Later items (the second and third photos) give way first.
+    static func widgetFrames(for items: [MediaItem], size: CGSize, budget: Double = 4_500_000) -> [[UIImage]] {
+        var sides = items.map { pixelSide(for: $0, filling: size) }
+        func pixels(_ index: Int) -> Double {
+            let item = items[index]
+            let long = Double(max(item.pixelWidth, item.pixelHeight, 1))
+            let k = min(1, Double(sides[index]) / long)
+            return Double(item.pixelWidth) * Double(item.pixelHeight) * k * k * Double(max(1, item.frameCount))
+        }
+        var total = items.indices.reduce(0) { $0 + pixels($1) }
+        // The extra photos first, down to half; then everything evenly.
+        for index in items.indices.dropFirst().reversed() where total > budget {
+            let before = pixels(index)
+            sides[index] = max(160, sides[index] / 2)
+            total += pixels(index) - before
+        }
+        if total > budget {
+            let k = (budget / total).squareRoot()
+            sides = sides.map { max(120, Int(Double($0) * k)) }
+        }
+        return items.indices.map { loadFrames(for: items[$0], maxPixelSide: sides[$0]) }
     }
 
     // MARK: Writing

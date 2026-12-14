@@ -16,8 +16,13 @@ enum SkyTimeline {
     /// Entries this far apart: planets barely move, and the satellite paths are drawn
     /// whole, so their dots stepping every 10 minutes is fine.
     private static let step: TimeInterval = 600
-    /// Ask for a new timeline (with a fresh location) this often. iOS may stretch it.
-    static let refresh: TimeInterval = 30 * 60
+    /// Ask for a new timeline this often. iOS may stretch it. The entries cover it all, so
+    /// the map keeps moving in between without waking the widget.
+    static let refresh: TimeInterval = 60 * 60
+    /// A location fix is only asked for when the saved one is older than this: the sky
+    /// barely changes over a few miles, and asking costs battery. (The app saves a fresh one
+    /// whenever the Sky tab is open.)
+    static let locationMaxAge: TimeInterval = 3 * 3600
 
     static func placeholder() -> SkyEntry {
         SkyEntry(date: .now, scene: SkyScene.make(date: .now, observer: Observer(latitude: 40, longitude: -74), satellites: []))
@@ -31,7 +36,8 @@ enum SkyTimeline {
     }
 
     static func entries(_ settings: SkyWidgetSettings, color: ThemeColor, font: ThemeFont) async -> [SkyEntry] {
-        let fresh = await WidgetLocation().current()
+        let needsFix = (SkyStore.savedLocationAge() ?? .infinity) > locationMaxAge
+        let fresh = needsFix ? await WidgetLocation().current() : nil
         if let fresh { SkyStore.save(fresh) }
         let observer = fresh ?? SkyStore.savedObserver()
         let satellites = await SkyStore.refreshSatellitesIfNeeded()

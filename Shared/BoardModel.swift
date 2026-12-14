@@ -173,8 +173,8 @@ enum PaperTemplate: String, Codable, CaseIterable, Identifiable {
 
     /// Width / height of the picture.
     var aspect: CGFloat {
-        guard let image = UIImage(named: imageName), image.size.height > 0 else { return 1 }
-        return image.size.width / image.size.height
+        guard let size = RenderCache.pixelSize(imageName), size.height > 0 else { return 1 }
+        return size.width / size.height
     }
 }
 

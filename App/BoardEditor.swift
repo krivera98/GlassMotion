@@ -119,6 +119,8 @@ struct BoardEditor: View {
         case cutout
         case replace(UUID)
 
+        var isCutout: Bool { self == .cutout }
+
         var limit: Int {
             switch self {
             case .new(.strip): 4
@@ -468,7 +470,10 @@ struct BoardEditor: View {
     private func addPhotos(_ selection: [PhotosPickerItem], for picking: Picking) async {
         var images: [UIImage] = []
         for item in selection {
-            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+            // Decoded straight to the size it's saved at (BoardStore.addPhoto keeps 1200 px),
+            // so ten photos don't each take ~48 MB while they're added.
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = ImageLoading.decode(data, maxPixelSide: picking.isCutout ? 700 : 1200) {
                 images.append(image)
             }
         }

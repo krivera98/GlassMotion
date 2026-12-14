@@ -117,28 +117,9 @@ struct LockProvider: AppIntentTimelineProvider {
 
     /// Lock Screen widgets get little memory: the frames, small, and at most 30 of them.
     private static func smallFrames(for item: MediaItem, family: WidgetFamily) -> [UIImage] {
-        let all = MediaStore.loadFrames(for: item)
-        guard !all.isEmpty else { return [] }
-        let step = max(1, Int((Double(all.count) / 30).rounded(.up)))
-        let picked = stride(from: 0, to: all.count, by: step).map { all[$0] }
-        let side: CGFloat = family == .accessoryRectangular ? 170 : 80
-        return picked.map { $0.lockThumbnail(fitting: side) }
-    }
-}
-
-extension UIImage {
-    /// The image at most `side` points on its short side (so it can fill), at 2x.
-    func lockThumbnail(fitting side: CGFloat) -> UIImage {
-        let short = min(size.width, size.height)
-        guard short > side * 2 else { return self }
-        let k = side * 2 / short
-        let target = CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            draw(in: CGRect(origin: .zero, size: target))
-        }
+        // Decoded straight to Lock Screen size: the full frames never sit in memory.
+        let size = family == .accessoryRectangular ? CGSize(width: 170, height: 76) : CGSize(width: 76, height: 76)
+        return MediaStore.loadFrames(for: item, maxPixelSide: MediaStore.pixelSide(for: item, filling: size))
     }
 }
 

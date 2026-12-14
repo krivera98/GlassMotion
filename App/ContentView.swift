@@ -332,7 +332,9 @@ struct FramePlayer: View {
         Color.secondary.opacity(0.15)
             .overlay {
                 if !frames.isEmpty {
-                    TimelineView(.animation(paused: !item.isAnimated)) { context in
+                    // Redrawn at the clip's own frame rate (about 10 a second), not the
+                    // screen's 60 or 120, and not at all for a still.
+                    TimelineView(.animation(minimumInterval: frameTime, paused: !item.isAnimated || !isActive)) { context in
                         Image(uiImage: frames[frameIndex(at: context.date)])
                             .resizable()
                             .scaledToFill()
@@ -341,13 +343,23 @@ struct FramePlayer: View {
             }
             .clipped()
             .task(id: item.id) {
-                frames = MediaStore.loadFrames(for: item)
+                // Tiles are small: decode the frames at tile size, off the main thread.
+                let item = item
+                frames = await Task.detached(priority: .userInitiated) {
+                    MediaStore.loadFrames(for: item, maxPixelSide: 480)
+                }.value
             }
+    }
+
+    @Environment(\.scenePhase) private var scenePhase
+    private var isActive: Bool { scenePhase == .active }
+
+    private var frameTime: Double {
+        item.isAnimated && item.frameCount > 0 ? max(1.0 / 30, item.duration / Double(item.frameCount)) : 1
     }
 
     private func frameIndex(at date: Date) -> Int {
         guard item.isAnimated, frames.count > 1 else { return 0 }
-        let frameTime = item.duration / Double(frames.count)
         return Int(date.timeIntervalSinceReferenceDate / frameTime) % frames.count
     }
 }

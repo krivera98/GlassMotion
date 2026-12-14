@@ -49,7 +49,7 @@ struct FrameGallery: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if selected == nil { selected = items.first } }
         .onChange(of: selected, initial: true) { _, item in
-            frames = item.map { MediaStore.loadFrames(for: $0) } ?? []
+            frames = item.map { MediaStore.loadFrames(for: $0, maxPixelSide: 700) } ?? []
         }
     }
 

@@ -247,7 +247,7 @@ struct RenderedLayer: View {
     var rendering: WidgetAccentedRenderingMode = .fullColor
 
     var body: some View {
-        if let image = UIImage(named: name) {
+        if let image = RenderCache.image(name, fitting: size) {
             Image(uiImage: image)
                 .resizable()
                 .widgetAccentedRenderingMode(rendering)
@@ -359,7 +359,7 @@ struct CardDecorView: View {
 /// Cork board background, rendered in Blender.
 struct CorkBoard: View {
     var body: some View {
-        if let image = UIImage(named: "cork.jpg") {
+        if let image = RenderCache.image("cork.jpg") {
             Image(uiImage: image)
                 .resizable()
                 .widgetAccentedRenderingMode(.fullColor)

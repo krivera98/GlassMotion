@@ -36,7 +36,7 @@ enum BoardDecorations {
 
     private static func image(for id: String) -> UIImage? {
         guard id.hasPrefix("asset:") else { return nil }
-        return UIImage(named: "decor-\(id.dropFirst(6)).png")
+        return RenderCache.image("decor-\(id.dropFirst(6)).png", fitting: CGSize(width: 110, height: 110))
     }
 
     /// How long the long side of each picture is on a large widget; others are 64 points.

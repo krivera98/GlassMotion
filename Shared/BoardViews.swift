@@ -73,7 +73,7 @@ struct NaturalBoardView: View {
     private static let cap: CGFloat = 48
 
     var body: some View {
-        if let image = UIImage(named: "board-cork.jpg") {
+        if let image = RenderCache.image("board-cork.jpg") {
             let k = border / Self.frameInImage
             Image(uiImage: image)
                 .resizable(capInsets: EdgeInsets(top: Self.cap, leading: Self.cap, bottom: Self.cap, trailing: Self.cap),

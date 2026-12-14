@@ -82,6 +82,8 @@ struct LightPanel: Codable {
     /// report the new state, so a refresh just after leaves it alone.
     var toggled: [String: Date]? = [:]
     var lastError: String?
+    /// When the bulbs were last asked, so several widgets reloading together ask once.
+    var refreshed: Date?
 
     var activeHub: LightHub { hub ?? .tuya }
 
@@ -131,9 +133,10 @@ enum LightStore {
 
     /// Fetches every bulb's on/off and keeps it. Returns the panel with what was learned.
     @discardableResult
-    static func refreshStates() async -> LightPanel {
+    static func refreshStates(maxAge: TimeInterval = 0) async -> LightPanel {
         var panel = load()
         guard panel.isConnected else { return panel }
+        if let last = panel.refreshed, Date.now.timeIntervalSince(last) < maxAge { return panel }
         let ids = Array(Set(panel.switches.compactMap(\.deviceID)))
         guard !ids.isEmpty else { return panel }
         do {
@@ -147,6 +150,7 @@ enum LightStore {
         } catch {
             panel.lastError = error.localizedDescription
         }
+        panel.refreshed = .now
         save(panel, reload: false)
         return panel
     }
