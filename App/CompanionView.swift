@@ -1,0 +1,268 @@
+import AppIntents
+import EventKit
+import SwiftUI
+import WidgetKit
+
+/// The Companion tab: talk to it (add events, reminders and to-dos), see what it knows,
+/// and set it up.
+struct CompanionView: View {
+    /// Set by a link from the widget's + button: focus the text field.
+    @Binding var askRequest: Bool
+
+    @State private var state = CompanionStore.load()
+    @State private var agenda = CompanionAgenda.cached()
+    @State private var weather = CompanionWeather.cached()
+    @State private var text = ""
+    @State private var draft: CompanionCommand?
+    @State private var reply: String?
+    @State private var eventAccess = CompanionAgenda.canReadEvents
+    @State private var reminderAccess = CompanionAgenda.canReadReminders
+    @FocusState private var typing: Bool
+
+    private var moment: CompanionBrain.Moment {
+        CompanionBrain.moment(at: .now, state: state, agenda: agenda, weather: weather,
+                              asleep: CompanionSchedule.isNight(.now))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section { header }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                askSection
+                agendaSection
+                setupSection
+            }
+            .navigationTitle(state.name)
+            .task { await refresh() }
+            .refreshable { await refresh() }
+            .onChange(of: askRequest, initial: true) { _, asked in
+                if asked { typing = true; askRequest = false }
+            }
+        }
+    }
+
+    // MARK: The companion
+
+    private var header: some View {
+        ZStack(alignment: .topLeading) {
+            CompanionRoomView(room: .livingRoom, night: CompanionSchedule.isNight(.now))
+            CompanionLive(animation: reply == nil ? moment.animation : .happy)
+                .frame(width: 150, height: 150)
+                .offset(x: 12, y: 60)
+                .onTapGesture { act(.pet) }
+            CompanionBubble(text: reply ?? moment.text, urgent: reply == nil && moment.urgent, fontSize: 15)
+                .frame(maxWidth: 190, alignment: .leading)
+                .offset(x: 160, y: 22)
+                .onTapGesture { act(.next) }
+        }
+        .frame(height: 230)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(alignment: .bottomTrailing) {
+            HStack(spacing: 10) {
+                Button { act(.feed) } label: { Label("Feed", systemImage: "fork.knife") }
+                Button { act(.pet) } label: { Label("Pet", systemImage: "hand.wave") }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 0.42, green: 0.72, blue: 0.66))
+            .font(.footnote.weight(.semibold))
+            .padding(12)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func act(_ action: CompanionAction) {
+        action.perform(room: nil)
+        state = CompanionStore.load()
+        reply = nil
+    }
+
+    // MARK: Asking
+
+    private var askSection: some View {
+        Section {
+            HStack {
+                TextField("Remind me to call mom tomorrow at 5", text: $text, axis: .vertical)
+                    .focused($typing)
+                    .submitLabel(.send)
+                    .onSubmit(understand)
+                Button(action: understand) {
+                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+                }
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let draft {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Add as", selection: Binding(get: { draft.kind }, set: { self.draft?.kind = $0 })) {
+                        ForEach(CompanionCommand.Kind.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    TextField("Title", text: Binding(get: { draft.title }, set: { self.draft?.title = $0 }))
+                        .font(.headline)
+                    if draft.kind != .todo {
+                        DatePicker(draft.kind == .event ? "Starts" : "Due",
+                                   selection: Binding(get: { draft.date ?? .now.addingTimeInterval(3600) },
+                                                      set: { self.draft?.date = $0; self.draft?.hasTime = true }),
+                                   displayedComponents: [.date, .hourAndMinute])
+                    }
+                    HStack {
+                        Button("Cancel", role: .cancel) { self.draft = nil }
+                        Spacer()
+                        Button("Add") { save() }.buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("Ask \(state.name)")
+        } footer: {
+            Text("Say it like you would to a friend: \"dentist Friday at 3pm\", \"remind me to water the plants tonight\", \"add milk to my list\". You can also ask from Siri or Shortcuts: \"Ask GlassMotion's companion\".")
+        }
+    }
+
+    private func understand() {
+        guard let command = CompanionCommand.parse(text) else { return }
+        draft = command
+        typing = false
+    }
+
+    private func save() {
+        guard var command = draft else { return }
+        if command.kind == .event && command.date == nil { command.date = .now.addingTimeInterval(3600); command.hasTime = true }
+        do {
+            try command.save()
+            reply = ["Got it! \(command.title) is on the list.", "Done! I'll remind you.", "Added! ✿"].randomElement()
+            text = ""
+            draft = nil
+            CompanionStore.update { state in
+                state.reaction = .happy
+                state.reactionText = "Added \(command.title)!"
+                state.reactionUntil = Date().addingTimeInterval(45)
+            }
+            Task { await refresh() }
+        } catch {
+            reply = error.localizedDescription
+        }
+    }
+
+    // MARK: What it knows
+
+    @ViewBuilder
+    private var agendaSection: some View {
+        Section("Coming Up") {
+            if !eventAccess && !reminderAccess {
+                Text("Allow Calendar and Reminders below so \(state.name) can keep you on track.")
+                    .foregroundStyle(.secondary)
+            } else if agenda.events.isEmpty && agenda.reminders.isEmpty {
+                Text("Nothing coming up. ✿").foregroundStyle(.secondary)
+            }
+            ForEach(agenda.events) { item in
+                Label {
+                    VStack(alignment: .leading) {
+                        Text(item.title)
+                        Text(CompanionBrain.when(item, from: .now)).font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: "calendar") }
+            }
+            ForEach(agenda.reminders) { item in
+                Button {
+                    CompanionAgenda.complete(item.id)
+                    Task { await refresh() }
+                } label: {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(item.title).foregroundStyle(.primary)
+                            if let date = item.date {
+                                Text(date.formatted(.dateTime.weekday().hour().minute())).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: { Image(systemName: "circle") }
+                }
+            }
+            if let weather {
+                Label("\(weather.summary) · high \(Int(weather.high.rounded()))°, low \(Int(weather.low.rounded()))°",
+                      systemImage: "cloud.sun")
+            } else {
+                Label("Open the Sky tab once so \(state.name) knows where you are for the weather.",
+                      systemImage: "location").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Setup
+
+    private var setupSection: some View {
+        Section {
+            TextField("Name", text: $state.name)
+                .onSubmit { CompanionStore.update { $0.name = state.name } }
+            if !eventAccess {
+                Button("Allow Calendar") { Task { await requestAccess(.event) } }
+            }
+            if !reminderAccess {
+                Button("Allow Reminders") { Task { await requestAccess(.reminder) } }
+            }
+            LabeledContent("Rooms on your Home Screen",
+                           value: state.rooms.isEmpty ? "None yet" : state.rooms.map(\.title).joined(separator: ", "))
+        } header: {
+            Text("Setup")
+        } footer: {
+            Text("Add the GlassMotion widget, choose Show › Companion, and pick a Room. With two or more companion widgets in different rooms, \(state.name) walks between them about every half hour; tap \"Call here\" on an empty room to bring them over. Tap \(state.name) to pet, the bubble for the next thing, the fork to feed.")
+        }
+    }
+
+    private func requestAccess(_ type: EKEntityType) async {
+        let store = EKEventStore()
+        if type == .event {
+            eventAccess = (try? await store.requestFullAccessToEvents()) ?? false
+        } else {
+            reminderAccess = (try? await store.requestFullAccessToReminders()) ?? false
+        }
+        await refresh()
+    }
+
+    private func refresh() async {
+        state = CompanionStore.load()
+        eventAccess = CompanionAgenda.canReadEvents
+        reminderAccess = CompanionAgenda.canReadReminders
+        agenda = await CompanionAgenda.load()
+        weather = await CompanionWeather.current()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+// MARK: - Siri and Shortcuts
+
+/// "Ask GlassMotion's companion…": adds an event, reminder or to-do from a sentence.
+struct AskCompanionIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask Companion"
+    static let description = IntentDescription("Add an event, reminder or to-do by saying it, like \"dentist Friday at 3pm\".")
+
+    @Parameter(title: "What to add", requestValueDialog: "What should I add?")
+    var request: String
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let command = CompanionCommand.parse(request) else {
+            return .result(dialog: "Sorry, I didn't catch that.")
+        }
+        var final = command
+        if final.kind == .event && final.date == nil { final.kind = .todo }
+        try final.save()
+        CompanionStore.update { state in
+            state.reaction = .happy
+            state.reactionText = "Added \(final.title)!"
+            state.reactionUntil = Date().addingTimeInterval(45)
+        }
+        return .result(dialog: "Done: \(final.summary)")
+    }
+}
+
+struct GlassMotionShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: AskCompanionIntent(),
+                    phrases: ["Ask \(.applicationName) companion", "Tell \(.applicationName) companion",
+                              "Add to \(.applicationName)"],
+                    shortTitle: "Ask Companion",
+                    systemImageName: "pawprint.fill")
+    }
+}

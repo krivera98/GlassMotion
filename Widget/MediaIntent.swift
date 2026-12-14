@@ -178,15 +178,28 @@ enum FrameBackdropChoice: String, AppEnum {
     var backdrop: FrameBackdrop { FrameBackdrop(rawValue: rawValue) ?? .dark }
 }
 
+extension CompanionRoom: AppEnum {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Room"
+    static let caseDisplayRepresentations: [CompanionRoom: DisplayRepresentation] = [
+        .livingRoom: "Living Room",
+        .bedroom: "Bedroom",
+        .kitchen: "Kitchen",
+        .office: "Office",
+        .garden: "Garden",
+        .hallway: "Hallway",
+    ]
+}
+
 /// What the widget shows.
 enum WidgetContent: String, AppEnum {
-    case media, sky, pass, board, lights
+    case media, sky, pass, board, lights, companion
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
     static let caseDisplayRepresentations: [WidgetContent: DisplayRepresentation] = [
         .media: "Photo, GIF or Video",
         .board: "Bulletin Board",
         .lights: "Light Switches",
+        .companion: "Companion",
         .sky: "Sky Map",
         .pass: "Pass",
     ]
@@ -263,6 +276,9 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
     @Parameter(title: "Board Background", default: .board)
     var boardBackdrop: BoardBackdropChoice
 
+    @Parameter(title: "Room", default: .livingRoom)
+    var companionRoom: CompanionRoom
+
     @Parameter(title: "First Switch", default: 1, inclusiveRange: (1, 12))
     var firstSwitch: Int
 
@@ -301,6 +317,11 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
                     \.$look
                     \.$colors
                     \.$font
+                }
+            }
+            Case(.companion) {
+                Summary("Show \(\.$content)") {
+                    \.$companionRoom
                 }
             }
             Case(.lights) {

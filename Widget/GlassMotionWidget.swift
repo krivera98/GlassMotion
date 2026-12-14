@@ -18,7 +18,7 @@ struct GlassMotionWidget: Widget {
             GlassWidgetView(entry: entry)
         }
         .configurationDisplayName("GlassMotion")
-        .description("A photo, GIF or video in a frame, a bulletin board, light switches for your smart bulbs, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
+        .description("A photo, GIF or video in a frame, a bulletin board, light switches for your smart bulbs, your companion, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
         .supportedFamilies(Self.families)
         // Edge to edge: no padding around the picture.
         .contentMarginsDisabled()
@@ -45,6 +45,7 @@ enum GlassEntryContent {
     case pass(PassEntry)
     case board(BoardEntry)
     case lights(LightsEntry)
+    case companion(CompanionEntry)
 }
 
 struct GlassEntry: TimelineEntry {
@@ -62,6 +63,7 @@ struct GlassWidgetView: View {
         case .pass(let pass): PassWidgetView(entry: pass)
         case .board(let board): BoardWidgetView(entry: board)
         case .lights(let lights): LightsWidgetView(entry: lights)
+        case .companion(let companion): CompanionWidgetView(entry: companion)
         }
     }
 }
@@ -86,6 +88,10 @@ struct GlassProvider: AppIntentTimelineProvider {
             return GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))
         case .lights:
             return GlassEntry(date: .now, content: .lights(await lightsEntry(configuration, context, fetch: false)))
+        case .companion:
+            let list = await CompanionTimeline.entries(room: configuration.companionRoom, size: context.displaySize,
+                                                       look: configuration.look, preview: true)
+            return GlassEntry(date: .now, content: .companion(list[0]))
         }
     }
 
@@ -123,6 +129,13 @@ struct GlassProvider: AppIntentTimelineProvider {
             let entry = await lightsEntry(configuration, context, fetch: !context.isPreview)
             return Timeline(entries: [GlassEntry(date: .now, content: .lights(entry))],
                             policy: .after(.now.addingTimeInterval(LightsTimeline.refresh)))
+        case .companion:
+            // Entries for each move, topic and countdown over the next two hours; the walk
+            // between rooms is the change from one entry to the next.
+            let list = await CompanionTimeline.entries(room: configuration.companionRoom, size: context.displaySize,
+                                                       look: configuration.look, preview: context.isPreview)
+            return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .companion($0)) },
+                            policy: .after(list.last.map { max($0.date, .now.addingTimeInterval(900)) } ?? .now.addingTimeInterval(3600)))
         }
     }
 

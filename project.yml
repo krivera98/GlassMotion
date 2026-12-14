@@ -43,7 +43,8 @@ targets:
           - Syncopate-Regular.ttf
           - HomemadeApple-Regular.ttf
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
-        NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass. Nothing leaves your phone.
+        NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass, and your companion reminds you of what's coming up and adds events you ask for. Nothing leaves your phone.
+        NSRemindersFullAccessUsageDescription: Your companion shows your reminders and to-dos, ticks them off when you tap them, and adds the ones you ask for. Nothing leaves your phone.
         NSCameraUsageDescription: GlassMotion reads the barcode on your boarding pass to fill in your flight. Nothing leaves your phone.
         LSSupportsOpeningDocumentsInPlace: false
         NSLocalNetworkUsageDescription: GlassMotion connects to your Jellyfin server to find the last film you watched, and to Home Assistant for the light switches.
@@ -96,6 +97,8 @@ targets:
         AppGroupID: $(APP_GROUP_ID)
         NSWidgetWantsLocation: true
         NSLocalNetworkUsageDescription: The light switches talk to Home Assistant on your home network.
+        NSCalendarsFullAccessUsageDescription: Your companion reminds you of what's coming up in your calendar.
+        NSRemindersFullAccessUsageDescription: Your companion shows your reminders and ticks them off when you tap them.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true

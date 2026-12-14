@@ -6,6 +6,8 @@ struct GlassMotionApp: App {
     @State private var tab = 0
     /// A link from the board widget: add a note or drawing, or edit something.
     @State private var boardRequest: BoardLink.Request?
+    /// The companion widget's + button: open the Companion tab ready to type.
+    @State private var companionAsk = false
 
     var body: some Scene {
         WindowGroup {
@@ -25,9 +27,17 @@ struct GlassMotionApp: App {
                 LightsView()
                     .tabItem { Label("Lights", systemImage: "lightswitch.on") }
                     .tag(4)
+                CompanionView(askRequest: $companionAsk)
+                    .tabItem { Label("Companion", systemImage: "pawprint.fill") }
+                    .tag(5)
             }
             // A Wallet boarding pass shared to GlassMotion (Files or Mail > Share > GlassMotion).
             .onOpenURL { url in
+                if CompanionLink.isCompanion(url) {
+                    tab = 5
+                    companionAsk = CompanionLink.wantsAsk(url)
+                    return
+                }
                 if let request = BoardLink.request(from: url) {
                     tab = 3
                     boardRequest = request
