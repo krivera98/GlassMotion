@@ -281,6 +281,7 @@ private struct SwitchRow: View {
     @Binding var item: LightSwitch
     let panel: LightPanel
     let flip: () -> Void
+    @State private var showControls = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -295,6 +296,16 @@ private struct SwitchRow: View {
                 Spacer(minLength: 12)
                 if let device = item.deviceID {
                     let on = panel.states[device] ?? false
+                    if panel.activeHub == .homeAssistant, device.hasPrefix("light.") {
+                        Button {
+                            showControls = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.title3)
+                        }
+                        .buttonStyle(.borderless)
+                        .padding(.trailing, 6)
+                    }
                     Button(action: flip) {
                         Image(systemName: on ? "lightbulb.fill" : "lightbulb")
                             .font(.title2)
@@ -312,6 +323,158 @@ private struct SwitchRow: View {
             .font(.subheadline)
         }
         .padding(.vertical, 4)
+        .sheet(isPresented: $showControls) {
+            LightControlsView(switchID: item.id,
+                              title: item.label.isEmpty ? (panel.device(item.deviceID)?.name ?? "Light") : item.label)
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// Brightness, white and color for one bulb. Each slider sends its value when you let go.
+private struct LightControlsView: View {
+    let switchID: UUID
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var on = false
+    @State private var level = LightLevel()
+    @State private var brightness = 1.0
+    @State private var warmth = 0.5
+    @State private var hue = 0.0
+    @State private var error: String?
+
+    private var device: String? {
+        LightStore.load().switches.first { $0.id == switchID }?.deviceID
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("On", isOn: Binding {
+                        on
+                    } set: { value in
+                        on = value
+                        Task {
+                            await LightStore.set(switchID, on: value)
+                            finish()
+                        }
+                    })
+                }
+                if level.dims {
+                    Section("Brightness") {
+                        slider($brightness, .brightness, colors: [Color(white: 0.25), Color(red: 1, green: 0.93, blue: 0.75)],
+                               low: "sun.min", high: "sun.max.fill")
+                    }
+                }
+                if level.warms {
+                    Section {
+                        slider($warmth, .warmth, colors: [Color(red: 0.82, green: 0.9, blue: 1), .white, Color(red: 1, green: 0.72, blue: 0.38)],
+                               low: "snowflake", high: "flame")
+                    } header: {
+                        Text("White")
+                    } footer: {
+                        Text("Cool daylight on the left, warm on the right.")
+                    }
+                }
+                if level.colors {
+                    Section("Color") {
+                        slider($hue, .color, colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { Color(hue: $0, saturation: 0.85, brightness: 1) },
+                               low: nil, high: nil)
+                        swatches
+                    }
+                }
+                if !level.dims && !level.warms && !level.colors {
+                    Section {
+                        Text("This light only switches on and off.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let error {
+                    Section { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task {
+                load(LightStore.load())
+                load(await LightStore.refreshStates())
+            }
+        }
+    }
+
+    private func load(_ panel: LightPanel) {
+        guard let device else { return }
+        on = panel.states[device] ?? false
+        level = panel.levels?[device] ?? LightLevel(dims: true, warms: true, colors: true)
+        brightness = level.brightness ?? 1
+        warmth = level.warmth ?? 0.5
+        hue = (level.hue ?? 0) / 360
+    }
+
+    private func slider(_ value: Binding<Double>, _ setting: LightSetting, colors: [Color],
+                        low: String?, high: String?) -> some View {
+        HStack(spacing: 10) {
+            if let low { Image(systemName: low).foregroundStyle(.secondary) }
+            ZStack {
+                Capsule()
+                    .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 10)
+                    .overlay(Capsule().stroke(.black.opacity(0.15), lineWidth: 0.5))
+                Slider(value: value, in: setting == .brightness ? 0.01...1 : 0...1) { editing in
+                    if !editing { send(setting, value.wrappedValue) }
+                }
+                .tint(.clear)
+            }
+            if let high { Image(systemName: high).foregroundStyle(.secondary) }
+        }
+    }
+
+    /// Quick picks: two whites and a few colors.
+    private var swatches: some View {
+        let picks: [(Color, LightSetting, Double)] = [
+            (Color(red: 1, green: 0.8, blue: 0.55), .warmth, 0.9),
+            (Color(red: 0.95, green: 0.97, blue: 1), .warmth, 0.1),
+            (.red, .color, 0), (.orange, .color, 30.0 / 360), (.yellow, .color, 55.0 / 360),
+            (.green, .color, 120.0 / 360), (.cyan, .color, 185.0 / 360), (.blue, .color, 230.0 / 360),
+            (.purple, .color, 280.0 / 360), (.pink, .color, 325.0 / 360),
+        ]
+        return HStack(spacing: 8) {
+            ForEach(picks.indices, id: \.self) { index in
+                let pick = picks[index]
+                if pick.1 == .color || level.warms {
+                    Button {
+                        if pick.1 == .color { hue = pick.2 } else { warmth = pick.2 }
+                        send(pick.1, pick.2)
+                    } label: {
+                        Circle()
+                            .fill(pick.0)
+                            .overlay(Circle().stroke(.black.opacity(0.15), lineWidth: 0.5))
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func send(_ setting: LightSetting, _ value: Double) {
+        on = true
+        Task {
+            await LightStore.adjust(switchID, setting, to: value)
+            finish()
+        }
+    }
+
+    private func finish() {
+        let panel = LightStore.load()
+        error = panel.lastError
+        if let device { level = panel.levels?[device] ?? level }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 

@@ -18,7 +18,7 @@ struct GlassMotionWidget: Widget {
             GlassWidgetView(entry: entry)
         }
         .configurationDisplayName("GlassMotion")
-        .description("A photo, GIF or video in a frame, a bulletin board, light switches for your smart bulbs, your companion, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
+        .description("A photo, GIF or video in a frame, a bulletin board, light switches and a dimmer for your smart bulbs, your companion, the sky above you, or a pass. Touch and hold it and choose Edit Widget to pick.")
         .supportedFamilies(Self.families)
         // Edge to edge: no padding around the picture.
         .contentMarginsDisabled()
@@ -45,6 +45,7 @@ enum GlassEntryContent {
     case pass(PassEntry)
     case board(BoardEntry)
     case lights(LightsEntry)
+    case dimmer(DimmerEntry)
     case companion(CompanionEntry)
 }
 
@@ -63,6 +64,7 @@ struct GlassWidgetView: View {
         case .pass(let pass): PassWidgetView(entry: pass)
         case .board(let board): BoardWidgetView(entry: board)
         case .lights(let lights): LightsWidgetView(entry: lights)
+        case .dimmer(let dimmer): DimmerWidgetView(entry: dimmer)
         case .companion(let companion): CompanionWidgetView(entry: companion)
         }
     }
@@ -88,6 +90,8 @@ struct GlassProvider: AppIntentTimelineProvider {
             return GlassEntry(date: .now, content: .board(await boardEntry(configuration, context)))
         case .lights:
             return GlassEntry(date: .now, content: .lights(await lightsEntry(configuration, context, fetch: false)))
+        case .dimmer:
+            return GlassEntry(date: .now, content: .dimmer(await dimmerEntry(configuration, fetch: false)))
         case .companion:
             let list = await CompanionTimeline.entries(room: configuration.companionRoom, size: context.displaySize,
                                                        look: configuration.look, preview: true)
@@ -129,6 +133,10 @@ struct GlassProvider: AppIntentTimelineProvider {
             let entry = await lightsEntry(configuration, context, fetch: !context.isPreview)
             return Timeline(entries: [GlassEntry(date: .now, content: .lights(entry))],
                             policy: .after(.now.addingTimeInterval(LightsTimeline.refresh)))
+        case .dimmer:
+            let entry = await dimmerEntry(configuration, fetch: !context.isPreview)
+            return Timeline(entries: [GlassEntry(date: .now, content: .dimmer(entry))],
+                            policy: .after(.now.addingTimeInterval(LightsTimeline.refresh)))
         case .companion:
             // Entries for each move, topic and countdown over the next two hours; the walk
             // between rooms is the change from one entry to the next.
@@ -143,6 +151,11 @@ struct GlassProvider: AppIntentTimelineProvider {
         await LightsTimeline.entry(size: context.displaySize, first: configuration.firstSwitch, look: configuration.look,
                                    color: configuration.colors.theme,
                                    font: configuration.font.theme, fetch: fetch)
+    }
+
+    private func dimmerEntry(_ configuration: SelectMediaIntent, fetch: Bool) async -> DimmerEntry {
+        await DimmerTimeline.entry(light: configuration.dimmerLight, look: configuration.look,
+                                   color: configuration.colors.theme, font: configuration.font.theme, fetch: fetch)
     }
 
     private func boardEntry(_ configuration: SelectMediaIntent, _ context: Context) async -> BoardEntry {

@@ -59,7 +59,7 @@ enum LightsTimeline {
             "Open GlassMotion › Lights to connect your bulbs"
         } else if panel.switches.isEmpty {
             "Add switches in GlassMotion › Lights"
-        } else if let error = panel.lastError {
+        } else if let error = panel.tapError {
             error
         } else {
             nil

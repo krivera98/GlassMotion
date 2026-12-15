@@ -52,6 +52,57 @@ struct LightSwitch: Codable, Identifiable, Equatable {
     var label = ""
 }
 
+/// What a dimmable bulb is set to, and what it can do, as Home Assistant reports it.
+struct LightLevel: Codable, Equatable {
+    /// 0...1; kept from when it was last on (Home Assistant forgets it while off).
+    var brightness: Double?
+    var kelvin: Double?
+    var minKelvin: Double = 2000
+    var maxKelvin: Double = 6500
+    /// 0...360 and 0...100.
+    var hue: Double?
+    var saturation: Double?
+    /// "white" or "color": which of the two the bulb is showing.
+    var mode: String?
+    var dims = true
+    var warms = false
+    var colors = false
+
+    /// 0 at the cool end, 1 at the warm end.
+    var warmth: Double? {
+        guard let kelvin, maxKelvin > minKelvin else { return nil }
+        return min(1, max(0, (maxKelvin - kelvin) / (maxKelvin - minKelvin)))
+    }
+
+    func kelvin(forWarmth warmth: Double) -> Double {
+        (maxKelvin - warmth * (maxKelvin - minKelvin)).rounded()
+    }
+
+    /// Keeps what an off bulb doesn't report.
+    func merged(into old: LightLevel?) -> LightLevel {
+        var level = self
+        level.brightness = brightness ?? old?.brightness
+        level.kelvin = kelvin ?? old?.kelvin
+        level.hue = hue ?? old?.hue
+        level.saturation = saturation ?? old?.saturation
+        level.mode = mode ?? old?.mode
+        return level
+    }
+}
+
+/// The three sliders.
+enum LightSetting: String, Codable, CaseIterable {
+    case brightness, warmth, color
+
+    var title: String {
+        switch self {
+        case .brightness: "Brightness"
+        case .warmth: "White"
+        case .color: "Color"
+        }
+    }
+}
+
 /// Where the bulbs are run from.
 enum LightHub: String, Codable, CaseIterable, Identifiable {
     /// Your own Home Assistant server: bulbs flashed with OpenBeken or Tasmota, or anything
@@ -82,6 +133,11 @@ struct LightPanel: Codable {
     /// report the new state, so a refresh just after leaves it alone.
     var toggled: [String: Date]? = [:]
     var lastError: String?
+    /// What went wrong the last time a switch or slider was used on the widget: the widget
+    /// shows this one, not errors from its own background refreshes.
+    var tapError: String?
+    /// Brightness, white and color of each dimmable bulb.
+    var levels: [String: LightLevel]? = [:]
     /// When the bulbs were last asked, so several widgets reloading together ask once.
     var refreshed: Date?
 
@@ -141,12 +197,18 @@ enum LightStore {
         guard !ids.isEmpty else { return panel }
         do {
             let client = try panel.client()
-            let states = try await client.states(of: ids, codes: &panel.codes)
+            var levels: [String: LightLevel] = [:]
+            let states = try await client.states(of: ids, codes: &panel.codes, levels: &levels)
             for (id, on) in states {
                 let recent = panel.toggled?[id].map { Date.now.timeIntervalSince($0) < 20 } ?? false
                 if !recent { panel.states[id] = on }
             }
+            for (id, level) in levels {
+                let recent = panel.toggled?[id].map { Date.now.timeIntervalSince($0) < 20 } ?? false
+                if !recent { panel.levels = (panel.levels ?? [:]).merging([id: level.merged(into: panel.levels?[id])]) { _, new in new } }
+            }
             panel.lastError = nil
+            panel.tapError = nil
         } catch {
             panel.lastError = error.localizedDescription
         }
@@ -170,18 +232,48 @@ enum LightStore {
         panel.states[device] = on
         panel.toggled = (panel.toggled ?? [:]).merging([device: .now]) { _, new in new }
         save(panel, reload: false)
+        var failure: String?
         do {
             try await panel.client().set(device, code: panel.codes[device], on: on)
-            panel.lastError = nil
         } catch {
-            panel.lastError = error.localizedDescription
+            failure = error.localizedDescription
         }
-        // Keep the state set above, whatever happened, but save the error. When the error
-        // comes or goes, redraw the widget so it says what went wrong (or stops saying it).
+        saveOutcome(failure, reload: false)
+    }
+
+    /// Sets a bulb's brightness, white or color, `value` going 0...1 along the slider.
+    /// The bulb comes on if it was off.
+    static func adjust(_ switchID: UUID, _ setting: LightSetting, to value: Double) async {
+        var panel = load()
+        guard let item = panel.switches.first(where: { $0.id == switchID }), let device = item.deviceID else { return }
+        let value = min(1, max(0, value))
+        var level = panel.levels?[device] ?? LightLevel()
+        switch setting {
+        case .brightness: level.brightness = value
+        case .warmth: level.kelvin = level.kelvin(forWarmth: value); level.mode = "white"
+        case .color: level.hue = value * 360; level.saturation = 100; level.mode = "color"
+        }
+        panel.levels = (panel.levels ?? [:]).merging([device: level]) { _, new in new }
+        panel.states[device] = true
+        panel.toggled = (panel.toggled ?? [:]).merging([device: .now]) { _, new in new }
+        save(panel, reload: false)
+        var failure: String?
+        do {
+            try await panel.client().adjust(device, setting, to: value, level: level)
+        } catch {
+            failure = error.localizedDescription
+        }
+        saveOutcome(failure, reload: true)
+    }
+
+    /// Keeps the state set before asking the bulb, whatever happened, and saves the error.
+    /// When the error comes or goes the widget is redrawn, so it says what went wrong.
+    private static func saveOutcome(_ failure: String?, reload: Bool) {
         var latest = load()
-        let changed = latest.lastError != panel.lastError
-        latest.lastError = panel.lastError
-        save(latest, reload: changed)
+        let changed = latest.tapError != failure
+        latest.lastError = failure
+        latest.tapError = failure
+        save(latest, reload: reload || changed)
     }
 }
 
@@ -236,12 +328,20 @@ protocol LightHubClient {
     /// Every light and switch the hub has.
     func devices() async throws -> [LightDevice]
     /// On or off for each device; `codes` keeps whatever the hub needs to switch it.
-    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool]
+    /// `levels` gets the brightness and colors of bulbs that have them.
+    func states(of ids: [String], codes: inout [String: String], levels: inout [String: LightLevel]) async throws -> [String: Bool]
     func set(_ id: String, code: String?, on: Bool) async throws
+    func adjust(_ id: String, _ setting: LightSetting, to value: Double, level: LightLevel) async throws
+}
+
+extension LightHubClient {
+    func adjust(_ id: String, _ setting: LightSetting, to value: Double, level: LightLevel) async throws {
+        throw HomeAssistantClient.Failure(message: "Brightness and color work with Home Assistant.")
+    }
 }
 
 extension TuyaClient: LightHubClient {
-    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool] {
+    func states(of ids: [String], codes: inout [String: String], levels: inout [String: LightLevel]) async throws -> [String: Bool] {
         var out: [String: Bool] = [:]
         for (id, values) in try await status(of: ids) {
             if let code = Self.switchCode(in: values) {
@@ -330,7 +430,7 @@ struct HomeAssistantClient: LightHubClient {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    func states(of ids: [String], codes: inout [String: String]) async throws -> [String: Bool] {
+    func states(of ids: [String], codes: inout [String: String], levels: inout [String: LightLevel]) async throws -> [String: Bool] {
         let wanted = Set(ids)
         let list = try await send("GET", "api/states") as? [[String: Any]] ?? []
         var out: [String: Bool] = [:]
@@ -338,8 +438,53 @@ struct HomeAssistantClient: LightHubClient {
             guard let id = entity["entity_id"] as? String, wanted.contains(id),
                   let state = entity["state"] as? String else { continue }
             if state == "on" || state == "off" { out[id] = state == "on" }
+            if id.hasPrefix("light."), let attributes = entity["attributes"] as? [String: Any] {
+                levels[id] = Self.level(attributes)
+            }
         }
         return out
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        (value as? NSNumber)?.doubleValue
+    }
+
+    /// A light's attributes: brightness 0...255, color_temp_kelvin, hs_color, and the color
+    /// modes it supports (onoff, brightness, color_temp, hs, rgb, rgbw, rgbww, xy, white).
+    static func level(_ attributes: [String: Any]) -> LightLevel {
+        var level = LightLevel()
+        let modes = Set(attributes["supported_color_modes"] as? [String] ?? [])
+        level.dims = !modes.isSubset(of: ["onoff"])
+        level.warms = modes.contains("color_temp")
+        level.colors = !modes.isDisjoint(with: ["hs", "rgb", "rgbw", "rgbww", "xy"])
+        level.brightness = number(attributes["brightness"]).map { $0 / 255 }
+        level.kelvin = number(attributes["color_temp_kelvin"])
+        if let low = number(attributes["min_color_temp_kelvin"]), let high = number(attributes["max_color_temp_kelvin"]), high > low {
+            level.minKelvin = low
+            level.maxKelvin = high
+        }
+        if let hs = attributes["hs_color"] as? [Any], hs.count == 2 {
+            level.hue = number(hs[0])
+            level.saturation = number(hs[1])
+        }
+        if let mode = attributes["color_mode"] as? String {
+            level.mode = mode == "color_temp" || mode == "white" ? "white"
+                : ["hs", "rgb", "rgbw", "rgbww", "xy"].contains(mode) ? "color" : nil
+        }
+        return level
+    }
+
+    func adjust(_ id: String, _ setting: LightSetting, to value: Double, level: LightLevel) async throws {
+        guard id.hasPrefix("light.") else {
+            throw Failure(message: "Only lights can be dimmed; this one is a \(id.split(separator: ".").first ?? "switch").")
+        }
+        var body: [String: Any] = ["entity_id": id]
+        switch setting {
+        case .brightness: body["brightness_pct"] = max(1, Int((value * 100).rounded()))
+        case .warmth: body["color_temp_kelvin"] = Int(level.kelvin(forWarmth: value))
+        case .color: body["hs_color"] = [(value * 360).rounded(), 100]
+        }
+        _ = try await send("POST", "api/services/light/turn_on", body: body)
     }
 
     func set(_ id: String, code: String?, on: Bool) async throws {
@@ -512,7 +657,10 @@ struct TuyaClient {
 
 /// Sets a switch from the widget. A toggle's intent: the widget moves the lever as soon as
 /// it's tapped, then this runs.
-struct LightToggleIntent: SetValueIntent {
+/// LiveActivityIntent: from the widget, iOS runs this in the app's own process (started in
+/// the background), which may use the home network. The widget's process can't reach a
+/// server on the home network, so the switch did nothing there.
+struct LightToggleIntent: SetValueIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Flip Light Switch"
     static let isDiscoverable = false
 
@@ -527,6 +675,31 @@ struct LightToggleIntent: SetValueIntent {
 
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: switchID) { await LightStore.set(id, on: value) }
+        return .result()
+    }
+}
+
+/// A tap along one of the dimmer widget's sliders. Runs in the app, like the switch.
+struct LightAdjustIntent: AppIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Set Light Level"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Switch") var switchID: String
+    @Parameter(title: "Setting") var setting: String
+    @Parameter(title: "Value") var value: Double
+
+    init() {}
+
+    init(switchID: UUID, setting: LightSetting, value: Double) {
+        self.switchID = switchID.uuidString
+        self.setting = setting.rawValue
+        self.value = value
+    }
+
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: switchID), let setting = LightSetting(rawValue: setting) {
+            await LightStore.adjust(id, setting, to: value)
+        }
         return .result()
     }
 }

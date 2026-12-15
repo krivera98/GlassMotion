@@ -192,13 +192,14 @@ extension CompanionRoom: AppEnum {
 
 /// What the widget shows.
 enum WidgetContent: String, AppEnum {
-    case media, sky, pass, board, lights, companion
+    case media, sky, pass, board, lights, dimmer, companion
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
     static let caseDisplayRepresentations: [WidgetContent: DisplayRepresentation] = [
         .media: "Photo, GIF or Video",
         .board: "Bulletin Board",
         .lights: "Light Switches",
+        .dimmer: "Light Dimmer",
         .companion: "Companion",
         .sky: "Sky Map",
         .pass: "Pass",
@@ -282,6 +283,9 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
     @Parameter(title: "First Switch", default: 1, inclusiveRange: (1, 12))
     var firstSwitch: Int
 
+    @Parameter(title: "Light")
+    var dimmerLight: LightSwitchEntity?
+
     @Parameter(title: "Map Style", default: .app)
     var skyLook: SkyLookChoice
 
@@ -327,6 +331,14 @@ struct SelectMediaIntent: WidgetConfigurationIntent {
             Case(.lights) {
                 Summary("Show \(\.$content)") {
                     \.$firstSwitch
+                    \.$look
+                    \.$colors
+                    \.$font
+                }
+            }
+            Case(.dimmer) {
+                Summary("Show \(\.$content)") {
+                    \.$dimmerLight
                     \.$look
                     \.$colors
                     \.$font
