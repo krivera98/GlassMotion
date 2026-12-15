@@ -310,8 +310,10 @@ private struct SwitchRow: View {
                         Image(systemName: on ? "lightbulb.fill" : "lightbulb")
                             .font(.title2)
                             .foregroundStyle(on ? .yellow : .secondary)
+                            .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(.borderless)
+                    .sensoryFeedback(.impact(weight: .medium), trigger: on)
                 }
             }
             Picker("Bulb", selection: $item.deviceID) {
@@ -394,6 +396,10 @@ private struct LightControlsView: View {
                     Section { Text(error).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
+            .sensoryFeedback(.impact(weight: .medium), trigger: on)
+            .sensoryFeedback(.selection, trigger: Int(brightness * 10))
+            .sensoryFeedback(.selection, trigger: Int(warmth * 10))
+            .sensoryFeedback(.selection, trigger: Int(hue * 12))
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
