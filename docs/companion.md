@@ -82,7 +82,7 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 | `walk` | 12 (two rows) | Walking into a room (75 seconds, sliding in from the left) and out of it (75 seconds before it leaves, sliding out to the right) |
 | `stroll` | 12 (two rows) | Pacing around a room when bored |
 | `music` | 6 | You're listening to music (Apple Music, Spotify, or a Shortcuts automation) |
-| `pocket` | 9 (two rows) | Frames 2–8 (`lounge`): sitting on the floor, hands in the pocket, when bored or in the living room or bedroom. Frames 0–1: sitting up from lying down |
+| `pocket` | 6 | Frames 2–5 (`lounge`): sitting on the floor, hands in the pocket, when bored or in the living room or bedroom. Frames 0–1: sitting up from lying down |
 
 The moves in between (`CompanionTransition` in `Shared/Companion.swift`) play when it
 changes from one pose to another: each pose is left by getting up to standing and entered
@@ -112,4 +112,6 @@ code in the same pixel style (`CompanionRoomView`, `Shared/CompanionDecor.swift`
 `room-<room>.png` (and `room-<room>-night.png`) in `Shared/Renders/` replaces the drawing.
 
 The sheets were cut with a script that finds the frames, takes out the white, and lines
-them up; the sheets themselves aren't in the repo.
+them up (each still pose on its own lowest pixel, the stand-up by the bottom of the pants
+because the laptop hangs lower, and a few sheets resized by eye to match idle and the poses
+they join); the sheets themselves aren't in the repo.

@@ -43,7 +43,7 @@ enum CompanionAnimation: String, Codable, CaseIterable {
         case .think: ("idle", nil)
         case .wave, .alert: ("happy", nil)
         case .eat: ("coffee", nil)
-        case .lounge: ("pocket", [2, 3, 4, 5, 6, 7, 8])   // the first two are it sitting up
+        case .lounge: ("pocket", [2, 3, 4, 5])   // the first two are it sitting up
         default: (rawValue, nil)
         }
     }
