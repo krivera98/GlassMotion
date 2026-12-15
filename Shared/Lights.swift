@@ -176,10 +176,12 @@ enum LightStore {
         } catch {
             panel.lastError = error.localizedDescription
         }
-        // Keep the state set above, whatever happened, but save the error.
+        // Keep the state set above, whatever happened, but save the error. When the error
+        // comes or goes, redraw the widget so it says what went wrong (or stops saying it).
         var latest = load()
+        let changed = latest.lastError != panel.lastError
         latest.lastError = panel.lastError
-        save(latest, reload: false)
+        save(latest, reload: changed)
     }
 }
 
