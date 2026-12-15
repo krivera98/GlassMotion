@@ -1,6 +1,7 @@
 import AppIntents
 import AuthenticationServices
 import EventKit
+import MediaPlayer
 import SwiftUI
 import WidgetKit
 
@@ -24,6 +25,7 @@ struct CompanionView: View {
     @State private var spotifyConnected = CompanionMusic.isConnected
     @State private var spotifyMessage: String?
     @State private var showSpotifySteps = false
+    @State private var appleMusic = CompanionMusic.canSeeAppleMusic
 
     private var stay: CompanionSchedule.Stay {
         CompanionSchedule.stay(at: .now, rooms: state.rooms.isEmpty ? [.livingRoom] : state.rooms, state: state)
@@ -276,6 +278,21 @@ struct CompanionView: View {
             if let track = state.listening, track.until > .now {
                 Label(track.line, systemImage: "headphones")
             }
+            if appleMusic {
+                Label("Listening along with Apple Music", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Button {
+                    Task {
+                        appleMusic = await MPMediaLibrary.requestAuthorization() == .authorized
+                        state = await CompanionMusic.refresh()
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
+                } label: {
+                    Label("Allow Apple Music", systemImage: "music.note")
+                }
+            }
+            DisclosureGroup("Spotify instead") {
             Button {
                 showSpotifySteps = true
             } label: {
@@ -300,10 +317,11 @@ struct CompanionView: View {
             if let spotifyMessage {
                 Text(spotifyMessage).font(.footnote).foregroundStyle(.secondary)
             }
+            }
         } header: {
             Text("Music")
         } footer: {
-            Text("When you're listening to music, \(state.name) puts headphones on and listens along. Connect Spotify, or for any music app use a Shortcuts automation: When [your music app] is opened → Companion Listens Along.")
+            Text("When you're listening to music, \(state.name) puts headphones on and listens along. The widget looks every half hour (iOS limits how often it can); for it to notice right away, add a Shortcuts automation: When Music is opened → Companion Listens Along.")
         }
     }
 

@@ -143,8 +143,8 @@ struct GlassProvider: AppIntentTimelineProvider {
             let list = await CompanionTimeline.entries(room: configuration.companionRoom, size: context.displaySize,
                                                        look: configuration.look, preview: context.isPreview)
             var next = list.last.map { max($0.date, .now.addingTimeInterval(900)) } ?? .now.addingTimeInterval(3600)
-            // With Spotify connected, look again when the song ends, or every half hour.
-            if CompanionMusic.isConnected {
+            // When it can see what's playing, look again when the song ends, or every half hour.
+            if CompanionMusic.canCheck {
                 let state = CompanionStore.load()
                 let check = state.isListening(at: .now) ? min(state.listening!.until, .now.addingTimeInterval(600))
                                                         : .now.addingTimeInterval(1800)

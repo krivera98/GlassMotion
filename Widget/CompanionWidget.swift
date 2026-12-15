@@ -73,7 +73,8 @@ enum CompanionTimeline {
         var times: Set<Date> = [now]
         for change in CompanionSchedule.changes(from: now, to: now.addingTimeInterval(span), rooms: rooms, state: state) {
             times.insert(change)
-            // It walks in, then settles down.
+            // It walks out of one room and into the next, then settles down.
+            times.insert(change.addingTimeInterval(-CompanionBrain.walkIn))
             times.insert(change.addingTimeInterval(CompanionBrain.walkIn))
         }
         if let track = state.listening, track.until > now { times.insert(track.until) }

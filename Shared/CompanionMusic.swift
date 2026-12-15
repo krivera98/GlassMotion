@@ -1,18 +1,20 @@
 import AppIntents
 import CryptoKit
 import Foundation
+import MediaPlayer
 import WidgetKit
 
 /// What you're listening to, so the companion can put its headphones on too. It looks at
-/// Spotify (with a Spotify app you make, see the Companion tab), or is told by a Shortcuts
-/// automation ("When Spotify / Music is opened → Companion Listens Along").
+/// Apple Music (once you allow it), Spotify (with a Spotify app you make, see the Companion
+/// tab), or is told by a Shortcuts automation ("When Music is opened → Companion Listens
+/// Along").
 enum CompanionMusic {
     struct Track: Codable, Equatable {
         var title: String
         var artist: String?
         /// When the song ends (or, from Shortcuts, when to stop assuming you're listening).
         var until: Date
-        /// "spotify" or "shortcut".
+        /// "music" (Apple Music), "spotify" or "shortcut".
         var source: String
 
         /// "♪ Song – Artist"
@@ -26,6 +28,28 @@ enum CompanionMusic {
     private static let accessKey = "spotify.access"
 
     static var isConnected: Bool { SharedSecrets.get(refreshKey) != nil }
+
+    /// Allowed to see what the Music app is playing.
+    static var canSeeAppleMusic: Bool { MPMediaLibrary.authorizationStatus() == .authorized }
+
+    /// Whether the widget can find out what's playing by itself.
+    static var canCheck: Bool { canSeeAppleMusic || isConnected }
+
+    // MARK: Apple Music
+
+    /// What the Music app is playing: a track, `.none` inside when nothing is.
+    static func appleMusicNowPlaying() async -> Track?? {
+        guard canSeeAppleMusic else { return nil }
+        return await MainActor.run {
+            let player = MPMusicPlayerController.systemMusicPlayer
+            guard player.playbackState == .playing else { return .some(nil) }
+            let item = player.nowPlayingItem
+            let duration = item?.playbackDuration ?? 180
+            let elapsed = player.currentPlaybackTime.isFinite ? player.currentPlaybackTime : 0
+            return .some(Track(title: item?.title ?? "", artist: item?.artist,
+                               until: Date().addingTimeInterval(max(30, duration - elapsed) + 15), source: "music"))
+        }
+    }
 
     // MARK: Signing in (PKCE: no secret needed)
 
@@ -128,17 +152,23 @@ enum CompanionMusic {
                            until: Date().addingTimeInterval(max(30, duration - progress) + 15), source: "spotify"))
     }
 
-    /// Asks Spotify (when connected) and keeps the answer in the companion's state.
-    /// Returns the state as updated.
+    /// Asks Apple Music and Spotify (whichever it may) and keeps the answer in the
+    /// companion's state. Returns the state as updated.
     @discardableResult
     static func refresh() async -> CompanionState {
         var state = CompanionStore.load()
-        guard let clientID = state.spotifyClientID, !clientID.isEmpty,
-              let answer = await spotifyNowPlaying(clientID: clientID) else { return state }
+        var answers: [(source: String, track: Track?)] = []
+        if let answer = await appleMusicNowPlaying() { answers.append(("music", answer)) }
+        if let clientID = state.spotifyClientID, !clientID.isEmpty,
+           let answer = await spotifyNowPlaying(clientID: clientID) {
+            answers.append(("spotify", answer))
+        }
+        guard !answers.isEmpty else { return state }
         state = CompanionStore.load()
-        if let track = answer {
-            state.listening = track
-        } else if state.listening?.source == "spotify" {
+        if let playing = answers.compactMap(\.track).first {
+            state.listening = playing
+        } else if let source = state.listening?.source, answers.contains(where: { $0.source == source }) {
+            // What it was listening to has stopped.
             state.listening = nil
         }
         CompanionStore.save(state, reload: false)

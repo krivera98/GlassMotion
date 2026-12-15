@@ -268,6 +268,8 @@ enum CompanionSchedule {
         var asleep: Bool
         /// Beats it has been in this room.
         var beats: Int = 0
+        /// It walks in at the start and out at the end (not with only one room, or asleep).
+        var travels = false
     }
 
     /// Night: 11 PM to 7 AM. It sleeps in the bedroom when there is one, otherwise where it is.
@@ -311,7 +313,7 @@ enum CompanionSchedule {
         if let room = state.visitRoom, let until = state.visitUntil, until > date, rooms.contains(room) {
             let start = until.addingTimeInterval(-visitLength)
             return Stay(room: room, start: start, end: until, asleep: false,
-                        beats: max(0, Int(date.timeIntervalSince(start) / beat)))
+                        beats: max(0, Int(date.timeIntervalSince(start) / beat)), travels: rooms.count > 1)
         }
         if isNight(date) {
             // The night's room, picked once for the night.
@@ -326,7 +328,7 @@ enum CompanionSchedule {
         // A visit ending partway through cuts the stay short, so the change happens then.
         if let until = state.visitUntil, until > date, until < end { end = until }
         return Stay(room: room(forStay: first, in: rooms, state: state), start: beatStart(first), end: end,
-                    asleep: false, beats: index - first)
+                    asleep: false, beats: index - first, travels: rooms.count > 1)
     }
 
     /// The room for the stay starting at beat `first`: never the same as the stay before.

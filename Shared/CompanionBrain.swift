@@ -49,8 +49,12 @@ enum CompanionBrain {
             return Moment(animation: .alert, text: "Don't forget: \(due.title)", urgent: true)
         }
         // Just walked in from another room.
-        if stay.beats == 0 && date.timeIntervalSince(stay.start) < CompanionBrain.walkIn && date >= stay.start {
+        if stay.travels && stay.beats == 0 && date.timeIntervalSince(stay.start) < CompanionBrain.walkIn && date >= stay.start {
             return Moment(animation: .walk, text: pick(["Hi! I'm here now.", "What's going on in here?", "Coming through!"], 40))
+        }
+        // About to go to another room: it walks out.
+        if stay.travels && stay.end.timeIntervalSince(date) <= CompanionBrain.walkIn && stay.end > date {
+            return Moment(animation: .walk, text: pick(["Be right back!", "Off to see what's next door.", "See you!"], 48))
         }
         // You're listening to music: it listens along.
         if let track = state.listening, track.until > date {
