@@ -52,7 +52,18 @@ enum CompanionTimeline {
     static func entries(room: CompanionRoom, size: CGSize, look: WidgetLook, preview: Bool) async -> [CompanionEntry] {
         let size = size.width > 0 ? size : CGSize(width: 364, height: 170)
         let rooms = preview ? [room] : await roomsInUse(including: room)
-        let state = CompanionStore.load()
+        var state = CompanionStore.load()
+        // Now and then, when it's here and awake, it decorates this room.
+        if !preview {
+            let now = CompanionSchedule.stay(at: .now, rooms: rooms, state: state)
+            if now.room == room, !now.asleep, state.activeReaction(at: .now) == nil,
+               let said = CompanionDecorator.maybeDecorate(&state, room: room, at: .now) {
+                state.reaction = .celebrate
+                state.reactionText = said
+                state.reactionUntil = Date().addingTimeInterval(CompanionSchedule.beat)
+                CompanionStore.save(state, reload: false)
+            }
+        }
         let agenda = preview ? CompanionAgenda.cached() : await CompanionAgenda.load()
         let weather = preview ? CompanionWeather.cached() : await CompanionWeather.current()
         let now = Date()
@@ -85,7 +96,7 @@ enum CompanionTimeline {
             // The room, drawn once by day and once by night if the timeline needs both.
             var backdrops: [Bool: UIImage] = [:]
             for night in Set(sorted.map { CompanionSchedule.isNight($0) }) {
-                let renderer = ImageRenderer(content: CompanionRoomView(room: room, night: night)
+                let renderer = ImageRenderer(content: CompanionRoomView(room: room, night: night, decor: state.decor(in: room))
                     .frame(width: size.width, height: size.height))
                 renderer.scale = 2
                 backdrops[night] = renderer.uiImage
@@ -95,7 +106,7 @@ enum CompanionTimeline {
                 let stay = CompanionSchedule.stay(at: date, rooms: rooms, state: state)
                 let present = stay.room == room
                 let night = CompanionSchedule.isNight(date)
-                let moment = CompanionBrain.moment(at: date, state: state, agenda: agenda, weather: weather, asleep: stay.asleep)
+                let moment = CompanionBrain.moment(at: date, state: state, agenda: agenda, weather: weather, stay: stay)
                 return CompanionEntry(
                     date: date, room: room, shape: shape, present: present, whereabouts: stay.room,
                     asleep: stay.asleep, night: night, name: state.name, moment: moment,
@@ -109,9 +120,9 @@ enum CompanionTimeline {
 
     static func figureSide(shape: BoardShape, size: CGSize) -> CGFloat {
         switch shape {
-        case .small: 92
-        case .medium: min(130, size.height * 0.72)
-        default: 150
+        case .small: 104
+        case .medium: min(150, size.height * 0.88)
+        default: 200
         }
     }
 }
@@ -149,7 +160,8 @@ struct CompanionWidgetView: View {
     @ViewBuilder
     private func here(_ size: CGSize) -> some View {
         let side = CompanionTimeline.figureSide(shape: entry.shape, size: size)
-        let floorY = size.height * 0.9
+        // Feet on the floor: the art's ground line is 4% up from the bottom of its frame.
+        let floorY = size.height * 0.86 + side * 0.04
         switch entry.shape {
         case .small:
             ZStack(alignment: .topLeading) {
@@ -164,7 +176,7 @@ struct CompanionWidgetView: View {
         case .medium:
             ZStack(alignment: .topLeading) {
                 figure(side)
-                    .position(x: side / 2 + 12, y: floorY - side / 2 + 4)
+                    .position(x: side / 2 + 12, y: floorY - side / 2)
                 bubbleButton(fontSize: 14)
                     .frame(width: size.width - side - 40, alignment: .leading)
                     .offset(x: side + 22, y: 14)
@@ -184,7 +196,7 @@ struct CompanionWidgetView: View {
                         .offset(x: size.width * 0.46, y: size.height * 0.26)
                 }
                 figure(side)
-                    .position(x: side / 2 + 10, y: floorY - side / 2 + 6)
+                    .position(x: side / 2 + 10, y: floorY - side / 2)
                 HStack(spacing: 12) {
                     feedButton(36)
                     askButton(36)

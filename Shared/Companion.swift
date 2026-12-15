@@ -26,22 +26,43 @@ enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
 
 // MARK: - Animations
 
-/// What the companion is doing. Each has its own animation: a placeholder drawn in code
-/// until the real art is added as companion-<name>-<frame>.png (see docs/companion.md).
+/// What the companion is doing. Each plays frames of the pixel art in Shared/Renders
+/// (companion-<art>-<frame>.png, see docs/companion.md). The ones without their own art
+/// yet borrow the closest one.
 enum CompanionAnimation: String, Codable, CaseIterable {
-    case idle, walk, sleep, wave, happy, eat, hungry, alert, rain, sun, cold, think
+    // With their own art.
+    case idle, typing, sleep, snooze, storm, rain, cold, heat, hot, windy, sun, happy, bored, lazy,
+         celebrate, coffee
+    // Still borrowing art (hunger and the rest are coming).
+    case walk, wave, eat, hungry, alert, think
 
-    /// Seconds for one loop of the animation.
-    var period: Double {
+    /// The art it plays, and which of its frames.
+    var art: (name: String, frames: [Int]?) {
         switch self {
-        case .walk: 0.8
-        case .happy, .alert: 1.0
-        case .wave, .eat: 1.2
-        case .cold: 0.6
-        case .sleep: 3.0
-        default: 2.4
+        case .sleep: ("snooze", [0, 1])          // just the Zz, until the alarm goes
+        case .walk, .think: ("idle", nil)
+        case .wave, .alert: ("happy", nil)
+        case .eat: ("coffee", nil)
+        case .hungry: ("lazy", nil)
+        default: (rawValue, nil)
         }
     }
+
+    /// Seconds each frame stays up.
+    var frameTime: Double {
+        switch self {
+        case .sleep: 0.9
+        case .typing: 0.16
+        case .bored, .lazy: 0.5
+        case .celebrate, .happy, .alert, .wave: 0.22
+        case .snooze: 0.4
+        case .storm, .rain, .cold, .windy: 0.28
+        default: 0.34
+        }
+    }
+
+    /// Seconds for one loop of the animation.
+    var period: Double { frameTime * Double(max(1, CompanionFrames.artCount(self))) }
 }
 
 // MARK: - State
@@ -68,6 +89,24 @@ struct CompanionState: Codable, Equatable {
     var rooms: [CompanionRoom] = []
     /// The wake helper on the home server, for Dayboard on the TV (optional).
     var dayboardURL: String?
+    /// The last time you did something with it (pet, feed, call, asked it something). It
+    /// gets bored and restless when left alone too long.
+    var lastInteraction: Date?
+    /// What it has put up in each room, by room name.
+    var decor: [String: [CompanionDecor]]?
+    var lastDecorated: Date?
+
+    var personality: CompanionPersonality { CompanionPersonality(seed: born) }
+
+    /// Hours since you last did something with it.
+    func alone(at date: Date) -> Double {
+        max(0, date.timeIntervalSince(lastInteraction ?? born) / 3600)
+    }
+
+    /// Bored: left alone longer than it likes.
+    func isBored(at date: Date) -> Bool { alone(at: date) >= personality.patience }
+
+    func decor(in room: CompanionRoom) -> [CompanionDecor] { decor?[room.rawValue] ?? [] }
 
     /// Hours since it last ate.
     func hunger(at date: Date) -> Double { date.timeIntervalSince(lastFed) / 3600 }
@@ -88,6 +127,9 @@ struct CompanionState: Codable, Equatable {
 }
 
 enum CompanionStore {
+    /// How long a reaction to a tap shows.
+    static let reactionLength: TimeInterval = 120
+
     private static var url: URL {
         MediaStore.rootURL.deletingLastPathComponent().appendingPathComponent("companion.json")
     }
@@ -118,21 +160,22 @@ enum CompanionAction: String {
     func perform(room: CompanionRoom?) {
         let now = Date()
         CompanionStore.update { state in
+            if self != .next { state.lastInteraction = now }
             switch self {
             case .pet:
                 state.mood = min(1, state.mood(at: now) + 0.15)
                 state.moodDate = now
                 state.reaction = .happy
                 state.reactionText = ["♥", "Hehe!", "That tickles!", "♥ ♥"].randomElement()
-                state.reactionUntil = now.addingTimeInterval(45)
+                state.reactionUntil = now.addingTimeInterval(CompanionStore.reactionLength)
             case .feed:
                 let wasHungry = state.isHungry(at: now)
                 state.lastFed = now
                 state.mood = min(1, state.mood(at: now) + (wasHungry ? 0.25 : 0.05))
                 state.moodDate = now
-                state.reaction = .eat
+                state.reaction = wasHungry ? .celebrate : .eat
                 state.reactionText = wasHungry ? "Yum, thank you!" : "Just a snack…"
-                state.reactionUntil = now.addingTimeInterval(45)
+                state.reactionUntil = now.addingTimeInterval(CompanionStore.reactionLength)
             case .next:
                 state.topicOffset += 1
             case .call:
@@ -141,22 +184,59 @@ enum CompanionAction: String {
                 state.visitUntil = now.addingTimeInterval(CompanionSchedule.visitLength)
                 state.reaction = .wave
                 state.reactionText = "You called?"
-                state.reactionUntil = now.addingTimeInterval(45)
+                state.reactionUntil = now.addingTimeInterval(CompanionStore.reactionLength)
             }
         }
+    }
+}
+
+// MARK: - Personality
+
+/// Its character, fixed from the moment it was born: how long it can be left alone before
+/// it gets bored, how much it wanders, how much it lazes about, and how much it decorates.
+struct CompanionPersonality {
+    /// Hours alone before boredom sets in.
+    let patience: Double
+    /// 0...1: how often it wanders to another room.
+    let curiosity: Double
+    /// 0...1: how much it lies around.
+    let laziness: Double
+    /// 0...1: how often it rearranges and decorates.
+    let tidiness: Double
+
+    init(seed: Date) {
+        var x = UInt64(bitPattern: Int64(seed.timeIntervalSinceReferenceDate))
+        func next() -> Double {
+            x = CompanionSchedule.mix(x)
+            return Double(x % 10_000) / 10_000
+        }
+        patience = 2 + 2.5 * next()
+        curiosity = next()
+        laziness = next()
+        tidiness = next()
+    }
+
+    /// "curious, lazy and a bit messy"
+    var words: [String] {
+        [curiosity > 0.6 ? "curious" : curiosity < 0.3 ? "a homebody" : "easygoing",
+         laziness > 0.6 ? "lazy" : laziness < 0.3 ? "busy" : "relaxed",
+         tidiness > 0.6 ? "loves to decorate" : tidiness < 0.3 ? "a bit messy" : "tidy enough",
+         patience < 2.8 ? "gets bored quickly" : "patient"]
     }
 }
 
 // MARK: - Where it is
 
 /// Where the companion is at any time, worked out the same way in every widget, so they
-/// agree without talking to each other: time is cut into stays, and each stay is in a room
-/// picked from the companion widgets on the Home Screen.
+/// agree without talking to each other. Time is cut into 15-minute beats; at the start of
+/// some beats it wanders to another room (more often when it's curious or bored), and it
+/// never stays put more than two hours.
 enum CompanionSchedule {
-    /// How long it stays in a room.
-    static let stay: TimeInterval = 30 * 60
+    static let beat: TimeInterval = 15 * 60
     /// How long it stays when called.
     static let visitLength: TimeInterval = 30 * 60
+    /// The longest it stays in one room.
+    static let longestStay = 8
 
     struct Stay: Equatable {
         var room: CompanionRoom
@@ -164,6 +244,8 @@ enum CompanionSchedule {
         var end: Date
         /// Asleep for the night.
         var asleep: Bool
+        /// Beats it has been in this room.
+        var beats: Int = 0
     }
 
     /// Night: 11 PM to 7 AM. It sleeps in the bedroom when there is one, otherwise where it is.
@@ -172,39 +254,68 @@ enum CompanionSchedule {
         return hour >= 23 || hour < 7
     }
 
+    static func beatIndex(_ date: Date) -> Int { Int(floor(date.timeIntervalSinceReferenceDate / beat)) }
+    static func beatStart(_ index: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(index) * beat) }
+
+    /// A number 0..<1 fixed for each beat (and a salt), so every widget picks the same.
+    static func roll(_ index: Int, _ salt: UInt64 = 0) -> Double {
+        Double(mix(UInt64(bitPattern: Int64(index)) &+ salt &* 0x5851_F42D_4C95_7F2D) % 10_000) / 10_000
+    }
+
+    /// Whether it moves at the start of beat `index`.
+    private static func moves(_ index: Int, state: CompanionState) -> Bool {
+        if index % longestStay == 0 { return true }
+        let personality = state.personality
+        var chance = 0.15 + 0.25 * personality.curiosity
+        if state.isBored(at: beatStart(index)) { chance += 0.35 }
+        return roll(index, 1) < chance
+    }
+
+    /// The first beat of the stay that holds beat `index`.
+    private static func stayStart(_ index: Int, state: CompanionState) -> Int {
+        var i = index
+        while !moves(i, state: state) { i -= 1 }
+        return i
+    }
+
     /// The stay at `date`.
     static func stay(at date: Date, rooms: [CompanionRoom], state: CompanionState) -> Stay {
         let rooms = Array(Set(rooms)).sorted { $0.rawValue < $1.rawValue }
+        let index = beatIndex(date)
+        let beatEnd = beatStart(index + 1)
         guard !rooms.isEmpty else {
-            return Stay(room: .livingRoom, start: date, end: date.addingTimeInterval(stay), asleep: isNight(date))
+            return Stay(room: .livingRoom, start: beatStart(index), end: beatEnd, asleep: isNight(date))
         }
         if let room = state.visitRoom, let until = state.visitUntil, until > date, rooms.contains(room) {
             return Stay(room: room, start: date, end: until, asleep: false)
         }
-        let slot = floor(date.timeIntervalSinceReferenceDate / stay)
-        let start = Date(timeIntervalSinceReferenceDate: slot * stay)
-        var end = start.addingTimeInterval(stay)
+        if isNight(date) {
+            // The night's room, picked once for the night.
+            let night = Int(floor((date.timeIntervalSinceReferenceDate + 3600) / 86400))
+            let room = rooms.contains(.bedroom) ? .bedroom : rooms[Int(roll(night, 2) * Double(rooms.count))]
+            return Stay(room: room, start: beatStart(index), end: beatEnd, asleep: true)
+        }
+        let first = stayStart(index, state: state)
+        var last = index + 1
+        while last - first < longestStay && !moves(last, state: state) { last += 1 }
+        var end = beatStart(last)
         // A visit ending partway through cuts the stay short, so the change happens then.
         if let until = state.visitUntil, until > date, until < end { end = until }
-        if isNight(date) {
-            let room = rooms.contains(.bedroom) ? .bedroom : room(for: Int(slot), in: rooms)
-            return Stay(room: room, start: start, end: end, asleep: true)
-        }
-        return Stay(room: room(for: Int(slot), in: rooms), start: start, end: end, asleep: false)
+        return Stay(room: room(forStay: first, in: rooms, state: state), start: beatStart(first), end: end,
+                    asleep: false, beats: index - first)
     }
 
-    /// The room for stay number `slot`: picked by a fixed shuffle, never the same room twice
-    /// in a row when there are two or more.
-    private static func room(for slot: Int, in rooms: [CompanionRoom]) -> CompanionRoom {
+    /// The room for the stay starting at beat `first`: never the same as the stay before.
+    private static func room(forStay first: Int, in rooms: [CompanionRoom], state: CompanionState) -> CompanionRoom {
         guard rooms.count > 1 else { return rooms[0] }
-        func pick(_ k: Int) -> Int { Int(mix(UInt64(bitPattern: Int64(k))) % UInt64(rooms.count)) }
-        let previous = pick(slot - 1)
-        var index = pick(slot)
+        func pick(_ k: Int) -> Int { Int(roll(k, 3) * Double(rooms.count)) }
+        let previous = pick(stayStart(first - 1, state: state))
+        var index = pick(first)
         if index == previous { index = (index + 1) % rooms.count }
         return rooms[index]
     }
 
-    private static func mix(_ x: UInt64) -> UInt64 {
+    static func mix(_ x: UInt64) -> UInt64 {
         var z = x &+ 0x9E37_79B9_7F4A_7C15
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
@@ -214,12 +325,14 @@ enum CompanionSchedule {
     /// The times in `from...to` at which the companion changes room or wakes or sleeps.
     static func changes(from: Date, to: Date, rooms: [CompanionRoom], state: CompanionState) -> [Date] {
         var dates: [Date] = []
-        var t = from
+        var previous = stay(at: from, rooms: rooms, state: state)
+        var t = beatStart(beatIndex(from) + 1)
+        if let until = state.visitUntil, until > from, until < to { dates.append(until) }
         while t < to {
-            let next = stay(at: t, rooms: rooms, state: state).end
-            guard next > t else { break }
-            if next < to { dates.append(next) }
-            t = next
+            let now = stay(at: t, rooms: rooms, state: state)
+            if now.room != previous.room || now.asleep != previous.asleep { dates.append(t) }
+            previous = now
+            t = beatStart(beatIndex(t) + 1)
         }
         return dates
     }

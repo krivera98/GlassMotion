@@ -39,9 +39,10 @@ struct CompanionCompleteIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         CompanionAgenda.complete(reminder)
         CompanionStore.update { state in
-            state.reaction = .happy
+            state.reaction = .celebrate
             state.reactionText = "Nice, one done!"
-            state.reactionUntil = Date().addingTimeInterval(45)
+            state.reactionUntil = Date().addingTimeInterval(CompanionStore.reactionLength)
+            state.lastInteraction = Date()
         }
         return .result()
     }

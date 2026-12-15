@@ -108,10 +108,13 @@ enum CompanionWeather {
         var rainChance: Int
         var fahrenheit: Bool
         var fetched: Date
+        /// km/h; missing in reports saved before it was asked for.
+        var wind: Double?
 
         var degrees: String { "\(Int(temperature.rounded()))°" }
         var isCold: Bool { fahrenheit ? temperature < 45 : temperature < 7 }
         var isHot: Bool { fahrenheit ? temperature > 85 : temperature > 29 }
+        var isWindy: Bool { (wind ?? 0) >= 30 }
 
         var summary: String {
             let words: String = switch sky {
@@ -144,7 +147,8 @@ enum CompanionWeather {
         parts.queryItems = [
             URLQueryItem(name: "latitude", value: String(format: "%.3f", observer.latitude)),
             URLQueryItem(name: "longitude", value: String(format: "%.3f", observer.longitude)),
-            URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day"),
+            URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day,wind_speed_10m"),
+            URLQueryItem(name: "wind_speed_unit", value: "kmh"),
             URLQueryItem(name: "hourly", value: "precipitation_probability"),
             URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
             URLQueryItem(name: "temperature_unit", value: fahrenheit ? "fahrenheit" : "celsius"),
@@ -168,7 +172,8 @@ enum CompanionWeather {
             isDay: (current["is_day"] as? Int ?? 1) == 1,
             rainChance: ((hourly?["precipitation_probability"] as? [Any])?.compactMap { $0 as? Int }.max()) ?? 0,
             fahrenheit: fahrenheit,
-            fetched: Date())
+            fetched: Date(),
+            wind: current["wind_speed_10m"] as? Double)
         if let data = try? JSONEncoder().encode(report) { try? data.write(to: cacheURL, options: .atomic) }
         return report
     }

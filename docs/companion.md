@@ -1,44 +1,56 @@
 # The companion
 
-A little creature that lives in your companion widgets. Each widget is a room. With two
-or more companion widgets in different rooms, it walks from one to the other about every
-half hour, and every widget agrees on where it is. It:
+A little hooded creature with a twig and a tomato on its head that lives in your companion
+widgets. Each widget is a room. It:
 
-- reminds you of events about to start and reminders that are due (countdown in the last hour),
-- tells you the weather (Open-Meteo, at the location the Sky tab saved),
-- shows today's list on the large widget, where you tick reminders off,
+- wanders between your companion widgets like rooms. Every widget agrees on where it is.
+  It moves more when it's curious or bored, and never stays put more than two hours.
+- acts out the weather (cold, rain, storms, heat, wind, sun) and tells you about it
+  (Open-Meteo, at the location the Sky tab saved),
+- does what suits the room: types in the office, has coffee in the kitchen, lazes on the
+  sofa or in bed, enjoys the sun in the garden,
+- has a personality, fixed when it was born: how quickly it gets bored, how much it
+  wanders, how lazy it is, how much it decorates. Left alone too long, it gets bored,
+  lies around, then goes off to another room,
+- decorates its rooms now and then (posters, plants, lamps, fairy lights, a rug…). The
+  app's Companion tab shows each room, and you can take things down there,
+- reminds you of events about to start and reminders that are due,
+- shows today's list on the large widget, where you tick reminders off (it celebrates),
 - gets hungry (feed it with the fork) and likes being petted (tap it),
-- adds events, reminders and to-dos you ask for, in the app, from the widget's + button or with Siri ("Ask GlassMotion companion").
+- adds events, reminders and to-dos you ask for (it types them up), in the app, from the
+  widget's + button or with Siri ("Ask GlassMotion companion").
 
-## Adding the art
+## The art
 
-Until the art is added, a placeholder drawn in code is used. To use real art, put PNGs
-with transparent backgrounds in `Shared/Renders/`:
+The frames are cut from the pixel-art sheets, with the background taken out, all on the
+same 420 × 420 canvas with the ground line 16 px from the bottom, and the character at the
+same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>.png`.
 
-| File | What |
-|---|---|
-| `companion-<animation>-0.png`, `-1.png`, … | Frames of one animation, square, played in a loop |
-| `room-<room>.png` | A room's background (optional) |
-| `room-<room>-night.png` | The same room at night (optional) |
-
-Animations and the loop length the widget uses (change `period` in `Shared/Companion.swift`):
-
-| Animation | When | Loop |
+| Art | Frames | Plays when |
 |---|---|---|
-| `idle` | Nothing special | 2.4 s |
-| `walk` | Arriving in a room | 0.8 s |
-| `sleep` | 11 PM to 7 AM | 3 s |
-| `wave` | Greeting, called to a room | 1.2 s |
-| `happy` | Petted, something ticked off or added | 1 s |
-| `eat` | Fed | 1.2 s |
-| `hungry` | 8 hours without food | 2.4 s |
-| `alert` | Event about to start, reminder due | 1 s |
-| `rain` | Rain or storms | 2.4 s |
-| `sun` | Sunny or hot | 2.4 s |
-| `cold` | Cold or snow | 0.6 s |
-| `think` | What's next, your list | 2.4 s |
+| `idle` | 6 | Nothing special; also stands in for walking and thinking |
+| `typing` | 6 | In the office; writing down something you asked for |
+| `snooze` | 6 | Frames 0–1 while asleep (11 PM–7 AM); all six when the alarm goes (7 AM, or an event about to start at night) |
+| `storm` | 5 | Thunderstorms |
+| `rain` | 4 | Rain |
+| `cold` | 4 | Cold or snow |
+| `heat`, `hot` | 5, 4 | Hot (they take turns) |
+| `windy` | 4 | Wind of 30 km/h or more |
+| `sun` | 4 | Sunny days, and in the garden |
+| `happy` | 4 | Petted, in a great mood; stands in for alerts and waving for now |
+| `bored` | 4 | Left alone longer than it likes |
+| `lazy` | 4 | Lazing about, low mood; stands in for hungry for now |
+| `celebrate` | 6 | Something ticked off, fed when hungry, decorating |
+| `coffee` | 6 | In the kitchen in the morning, breaks; stands in for eating for now |
 
-Rooms: `livingRoom`, `bedroom`, `kitchen`, `office`, `garden`, `hallway`.
+Animations without their own art yet (`walk`, `wave`, `eat`, `hungry`, `alert`, `think`)
+borrow one; see `CompanionAnimation.art` in `Shared/Companion.swift`. To add art for one,
+put `companion-<name>-0.png`, `-1.png`, … in `Shared/Renders/` and point its `art` at it.
+How long each frame shows is `frameTime` in the same file.
 
-Keep frames small (about 450 × 450 px is plenty) and loops short (6–12 frames): every frame
-of the animation on screen is held in the widget's memory.
+Rooms: `livingRoom`, `bedroom`, `kitchen`, `office`, `garden`, `hallway`. They're drawn in
+code in the same pixel style (`CompanionRoomView`, `Shared/CompanionDecor.swift`); a
+`room-<room>.png` (and `room-<room>-night.png`) in `Shared/Renders/` replaces the drawing.
+
+The sheets were cut with a script that finds the frames, takes out the white, and lines
+them up; the sheets themselves aren't in the repo.

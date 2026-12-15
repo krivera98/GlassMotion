@@ -1,8 +1,10 @@
 import Foundation
 
-/// What the companion does and says at a moment: the most pressing thing first (an event
-/// about to start, a reminder that's due, being hungry), otherwise it takes turns with the
-/// weather, what's next and how your list looks, changing every 15 minutes.
+/// What the companion does and says at a moment. The most pressing thing first (an event
+/// about to start, a reminder that's due, being hungry); then its mood: bored when left
+/// alone too long, lazy when low; then the weather, which it acts out (cold, rain, heat…);
+/// otherwise whatever suits the room and the time of day. What it says takes turns with
+/// the weather, what's next and how your list looks, changing every 15 minutes.
 enum CompanionBrain {
     struct Moment: Equatable {
         var animation: CompanionAnimation
@@ -11,19 +13,29 @@ enum CompanionBrain {
         var urgent = false
     }
 
-    static let topicLength: TimeInterval = 15 * 60
+    static let topicLength: TimeInterval = CompanionSchedule.beat
 
     static func moment(at date: Date, state: CompanionState, agenda: CompanionAgenda.Snapshot,
-                       weather: CompanionWeather.Report?, asleep: Bool) -> Moment {
+                       weather: CompanionWeather.Report?, stay: CompanionSchedule.Stay) -> Moment {
+        let beat = CompanionSchedule.beatIndex(date)
+        func roll(_ salt: UInt64) -> Double { CompanionSchedule.roll(beat, salt) }
+        func pick(_ lines: [String], _ salt: UInt64) -> String { lines[Int(roll(salt) * Double(lines.count))] }
+
         if let reaction = state.activeReaction(at: date) {
             return Moment(animation: reaction, text: state.reactionText ?? "")
         }
-        if asleep {
-            // Still wakes for something about to start.
+        if stay.asleep {
+            // The alarm wakes it for something about to start.
             if let soon = startingSoon(agenda, at: date, within: 30 * 60) {
-                return Moment(animation: .alert, text: "\(soon.title) \(inMinutes(soon.date, from: date))!", urgent: true)
+                return Moment(animation: .snooze, text: "\(soon.title) \(inMinutes(soon.date, from: date))!", urgent: true)
             }
             return Moment(animation: .sleep, text: "Zzz…")
+        }
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: date)
+        // The first quarter hour of the morning: hitting snooze.
+        if hour == 7 && calendar.component(.minute, from: date) < 15 {
+            return Moment(animation: .snooze, text: pick(["Five more minutes…", "Is it morning already?", "Mmh… good morning."], 31))
         }
         if let soon = startingSoon(agenda, at: date, within: 60 * 60) {
             return Moment(animation: .alert, text: "\(soon.title) \(inMinutes(soon.date, from: date))!", urgent: true)
@@ -38,41 +50,108 @@ enum CompanionBrain {
             return Moment(animation: .hungry, text: "I'm hungry… feed me?")
         }
 
-        var topics: [Moment] = []
-        if let weather { topics.append(weatherMoment(weather)) }
-        if let next = nextEvent(agenda, after: date) {
-            topics.append(Moment(animation: .think, text: "Next: \(next.title) \(when(next, from: date))"))
+        let topic = topicText(at: date, state: state, agenda: agenda, weather: weather)
+        let personality = state.personality
+        let mood = state.mood(at: date)
+
+        // Left alone too long, after a while in the same room: bored. (It wanders off soon.)
+        if state.isBored(at: date) && stay.beats >= 1 && roll(32) < 0.65 {
+            return Moment(animation: .bored, text: pick(["I'm bored…", "Nothing to do…", "Play with me?",
+                                                         "Maybe I'll go see another room.", "Hmm… so quiet."], 33))
         }
-        let today = todayList(agenda, at: date)
-        if today.count > 1 {
-            topics.append(Moment(animation: .think, text: "\(today.count) things on your list today"))
-        } else if let one = today.first {
-            topics.append(Moment(animation: .think, text: "On your list: \(one.title)"))
-        } else if let todo = agenda.reminders.first {
-            topics.append(Moment(animation: .think, text: "To-do: \(todo.title)"))
+        if mood < 0.35 {
+            return Moment(animation: .lazy, text: "Pet me? I'm a bit lonely.")
         }
-        topics.append(greeting(at: date, state: state))
-        let slot = Int(floor(date.timeIntervalSinceReferenceDate / topicLength)) + state.topicOffset
-        return topics[((slot % topics.count) + topics.count) % topics.count]
+        // The weather, acted out: most of the time indoors, always outdoors.
+        if let weather, let animation = weatherAnimation(weather, beat: beat),
+           stay.room == .garden || roll(34) < 0.55 {
+            return Moment(animation: animation, text: weatherText(weather))
+        }
+        if mood > 0.85 && roll(35) < 0.3 {
+            return Moment(animation: .happy, text: pick(["What a nice day!", "I'm in a great mood!", "Hehe ♥"], 36))
+        }
+        // Whatever suits the room.
+        let animation: CompanionAnimation
+        var lines: [String] = []
+        switch stay.room {
+        case .office:
+            animation = roll(37) < 0.8 ? .typing : .coffee
+            lines = animation == .typing ? ["Typing away…", "Organizing your list…", "Very important work."] : ["Coffee break ☕"]
+        case .kitchen:
+            if hour >= 6 && hour < 11 || roll(37) < 0.4 {
+                animation = .coffee
+                lines = ["Coffee time ☕", "Mmm, coffee.", "Sip…"]
+            } else {
+                animation = .idle
+            }
+        case .livingRoom:
+            animation = roll(37) < 0.25 + 0.4 * personality.laziness ? .lazy : .idle
+            if animation == .lazy { lines = ["So comfy…", "Doing nothing. On purpose."] }
+        case .bedroom:
+            animation = roll(37) < 0.5 + 0.3 * personality.laziness ? .lazy : .idle
+            if animation == .lazy { lines = ["Just resting my eyes…", "Lazy day…"] }
+        case .garden:
+            if let weather, weather.isDay, weather.sky == .clear || weather.sky == .cloudy {
+                animation = weather.sky == .clear ? .sun : .idle
+                lines = ["Fresh air!", "Look at the sky!"]
+            } else {
+                animation = .idle
+            }
+        case .hallway:
+            animation = roll(37) < 0.3 ? .lazy : .idle
+        }
+        let text = !lines.isEmpty && roll(38) < 0.4 ? pick(lines, 39) : topic
+        return Moment(animation: animation, text: text)
     }
 
-    private static func weatherMoment(_ weather: CompanionWeather.Report) -> Moment {
-        var text = weather.summary
-        let animation: CompanionAnimation
+    /// The animation for notable weather, or nil when there's nothing to act out.
+    static func weatherAnimation(_ weather: CompanionWeather.Report, beat: Int) -> CompanionAnimation? {
         switch weather.sky {
-        case .rain, .storm:
-            animation = .rain
-        case .snow:
-            animation = .cold
-        default:
-            animation = weather.isCold ? .cold : (weather.isDay && (weather.sky == .clear || weather.isHot) ? .sun : .idle)
+        case .storm: return .storm
+        case .rain: return .rain
+        case .snow: return .cold
+        default: break
         }
+        if weather.isCold { return .cold }
+        if weather.isHot { return beat % 2 == 0 ? .heat : .hot }
+        if weather.isWindy { return .windy }
+        if weather.sky == .clear && weather.isDay { return .sun }
+        return nil
+    }
+
+    private static func weatherText(_ weather: CompanionWeather.Report) -> String {
+        var text = weather.summary
         if weather.rainChance >= 50 && weather.sky != .rain && weather.sky != .storm {
             text += ". Take an umbrella!"
         } else if weather.isCold {
             text += ". Bundle up!"
+        } else if weather.isHot {
+            text += ". Stay cool!"
+        } else if weather.isWindy {
+            text += ". Hold on to your hat!"
         }
-        return Moment(animation: animation, text: text)
+        return text
+    }
+
+    /// What it talks about this quarter hour: the weather, what's next, your list, or hello.
+    private static func topicText(at date: Date, state: CompanionState, agenda: CompanionAgenda.Snapshot,
+                                  weather: CompanionWeather.Report?) -> String {
+        var topics: [String] = []
+        if let weather { topics.append(weatherText(weather)) }
+        if let next = nextEvent(agenda, after: date) {
+            topics.append("Next: \(next.title) \(when(next, from: date))")
+        }
+        let today = todayList(agenda, at: date)
+        if today.count > 1 {
+            topics.append("\(today.count) things on your list today")
+        } else if let one = today.first {
+            topics.append("On your list: \(one.title)")
+        } else if let todo = agenda.reminders.first {
+            topics.append("To-do: \(todo.title)")
+        }
+        topics.append(greeting(at: date, state: state).text)
+        let slot = Int(floor(date.timeIntervalSinceReferenceDate / topicLength)) + state.topicOffset
+        return topics[((slot % topics.count) + topics.count) % topics.count]
     }
 
     private static func greeting(at date: Date, state: CompanionState) -> Moment {

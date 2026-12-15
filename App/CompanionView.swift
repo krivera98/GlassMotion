@@ -19,9 +19,12 @@ struct CompanionView: View {
     @State private var reminderAccess = CompanionAgenda.canReadReminders
     @FocusState private var typing: Bool
 
+    private var stay: CompanionSchedule.Stay {
+        CompanionSchedule.stay(at: .now, rooms: state.rooms.isEmpty ? [.livingRoom] : state.rooms, state: state)
+    }
+
     private var moment: CompanionBrain.Moment {
-        CompanionBrain.moment(at: .now, state: state, agenda: agenda, weather: weather,
-                              asleep: CompanionSchedule.isNight(.now))
+        CompanionBrain.moment(at: .now, state: state, agenda: agenda, weather: weather, stay: stay)
     }
 
     var body: some View {
@@ -32,6 +35,7 @@ struct CompanionView: View {
                     .listRowInsets(EdgeInsets())
                 askSection
                 agendaSection
+                homeSection
                 setupSection
             }
             .navigationTitle(state.name)
@@ -47,10 +51,10 @@ struct CompanionView: View {
 
     private var header: some View {
         ZStack(alignment: .topLeading) {
-            CompanionRoomView(room: .livingRoom, night: CompanionSchedule.isNight(.now))
-            CompanionLive(animation: reply == nil ? moment.animation : .happy)
-                .frame(width: 150, height: 150)
-                .offset(x: 12, y: 60)
+            CompanionRoomView(room: stay.room, night: CompanionSchedule.isNight(.now), decor: state.decor(in: stay.room))
+            CompanionLive(animation: reply == nil ? moment.animation : .typing)
+                .frame(width: 180, height: 180)
+                .offset(x: 6, y: 60)
                 .onTapGesture { act(.pet) }
             CompanionBubble(text: reply ?? moment.text, urgent: reply == nil && moment.urgent, fontSize: 15)
                 .frame(maxWidth: 190, alignment: .leading)
@@ -76,6 +80,51 @@ struct CompanionView: View {
         action.perform(room: nil)
         state = CompanionStore.load()
         reply = nil
+    }
+
+    // MARK: Its rooms
+
+    /// Its personality, and what it has put up in each room (swipe to take something down).
+    private var homeSection: some View {
+        Section {
+            Text(state.personality.words.joined(separator: " · "))
+                .font(.subheadline)
+            ForEach(CompanionRoom.allCases.filter { !state.decor(in: $0).isEmpty }) { room in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(room.title).font(.subheadline.weight(.semibold))
+                    CompanionRoomView(room: room, decor: state.decor(in: room))
+                        .frame(height: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(state.decor(in: room)) { thing in
+                                Button {
+                                    takeDown(thing, from: room)
+                                } label: {
+                                    Label(thing.item.title, systemImage: "xmark.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("\(state.name)'s Home")
+        } footer: {
+            Text("\(state.name) wanders between your companion widgets, and decorates the rooms when the mood strikes. Tap something to take it down; it may put up something else later.")
+        }
+    }
+
+    private func takeDown(_ thing: CompanionDecor, from room: CompanionRoom) {
+        CompanionStore.update { state in
+            var all = state.decor ?? [:]
+            all[room.rawValue]?.removeAll { $0.slot == thing.slot }
+            state.decor = all
+        }
+        state = CompanionStore.load()
     }
 
     // MARK: Asking
@@ -136,9 +185,10 @@ struct CompanionView: View {
             text = ""
             draft = nil
             CompanionStore.update { state in
-                state.reaction = .happy
+                state.reaction = .typing
                 state.reactionText = "Added \(command.title)!"
-                state.reactionUntil = Date().addingTimeInterval(45)
+                state.reactionUntil = Date().addingTimeInterval(CompanionStore.reactionLength)
+                state.lastInteraction = Date()
             }
             Task { await refresh() }
         } catch {
@@ -249,9 +299,10 @@ struct AskCompanionIntent: AppIntent {
         if final.kind == .event && final.date == nil { final.kind = .todo }
         try final.save()
         CompanionStore.update { state in
-            state.reaction = .happy
+            state.reaction = .typing
             state.reactionText = "Added \(final.title)!"
-            state.reactionUntil = Date().addingTimeInterval(45)
+            state.reactionUntil = Date().addingTimeInterval(CompanionStore.reactionLength)
+            state.lastInteraction = Date()
         }
         return .result(dialog: "Done: \(final.summary)")
     }
