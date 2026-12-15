@@ -42,9 +42,9 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 | `heat`, `hot` | 5, 4 | Hot (they take turns) |
 | `windy` | 4 | Wind of 30 km/h or more |
 | `sun` | 4 | Sunny days, and in the garden |
-| `happy` | 4 | Petted, in a great mood; stands in for alerts and waving for now |
+| `happy` | 4 | In a great mood, lights on; stands in for alerts and waving for now |
 | `bored` | 4 | Left alone longer than it likes |
-| `lazy` | 4 | Lazing about, low mood; stands in for hungry for now |
+| `lazy` | 4 | Lazing about, low mood |
 | `celebrate` | 6 | Something ticked off, fed when hungry, decorating |
 | `coffee` | 6 | In the kitchen in the morning, breaks; stands in for eating for now |
 | `pets` | 6 | Petted |
