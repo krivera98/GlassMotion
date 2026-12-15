@@ -16,7 +16,12 @@ widgets. Each widget is a room. It:
   app's Companion tab shows each room, and you can take things down there,
 - reminds you of events about to start and reminders that are due,
 - shows today's list on the large widget, where you tick reminders off (it celebrates),
-- gets hungry (feed it with the fork) and likes being petted (tap it),
+- gets hungry (feed it with the fork), then cross; likes being petted (tap it), but sulks
+  and gives you the cold shoulder when left alone too long,
+- listens along when you're listening to music: it sees what Spotify is playing (with a
+  free Spotify app you make, see the Companion tab), or a Shortcuts automation tells it
+  ("When Spotify is opened → Companion Listens Along"),
+- notices the lights: happy when they go on, sleepy or cross when they go off,
 - adds events, reminders and to-dos you ask for (it types them up), in the app, from the
   widget's + button or with Siri ("Ask GlassMotion companion").
 
@@ -42,8 +47,14 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 | `lazy` | 4 | Lazing about, low mood; stands in for hungry for now |
 | `celebrate` | 6 | Something ticked off, fed when hungry, decorating |
 | `coffee` | 6 | In the kitchen in the morning, breaks; stands in for eating for now |
+| `pets` | 6 | Petted |
+| `hungry` | 6 | 8 hours without food |
+| `angry` | 6 | 16 hours without food, a reminder left undone for hours, the lights turned off on it |
+| `ignoring` | 6 | Left alone twice as long as it likes: it sulks, and the first pet after that gets the cold shoulder |
+| `walk` | 12 (two rows) | Walking into a room (75 seconds, while it slides in) |
+| `music` | 6 | You're listening to music (Spotify, or a Shortcuts automation) |
 
-Animations without their own art yet (`walk`, `wave`, `eat`, `hungry`, `alert`, `think`)
+Animations without their own art yet (`wave`, `eat`, `alert`, `think`)
 borrow one; see `CompanionAnimation.art` in `Shared/Companion.swift`. To add art for one,
 put `companion-<name>-0.png`, `-1.png`, … in `Shared/Renders/` and point its `art` at it.
 How long each frame shows is `frameTime` in the same file.

@@ -142,8 +142,16 @@ struct GlassProvider: AppIntentTimelineProvider {
             // between rooms is the change from one entry to the next.
             let list = await CompanionTimeline.entries(room: configuration.companionRoom, size: context.displaySize,
                                                        look: configuration.look, preview: context.isPreview)
+            var next = list.last.map { max($0.date, .now.addingTimeInterval(900)) } ?? .now.addingTimeInterval(3600)
+            // With Spotify connected, look again when the song ends, or every half hour.
+            if CompanionMusic.isConnected {
+                let state = CompanionStore.load()
+                let check = state.isListening(at: .now) ? min(state.listening!.until, .now.addingTimeInterval(600))
+                                                        : .now.addingTimeInterval(1800)
+                next = min(next, max(check, .now.addingTimeInterval(120)))
+            }
             return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .companion($0)) },
-                            policy: .after(list.last.map { max($0.date, .now.addingTimeInterval(900)) } ?? .now.addingTimeInterval(3600)))
+                            policy: .after(next))
         }
     }
 

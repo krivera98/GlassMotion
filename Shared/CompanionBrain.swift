@@ -14,6 +14,8 @@ enum CompanionBrain {
     }
 
     static let topicLength: TimeInterval = CompanionSchedule.beat
+    /// How long it walks in for when it arrives in a room.
+    static let walkIn: TimeInterval = 75
 
     static func moment(at date: Date, state: CompanionState, agenda: CompanionAgenda.Snapshot,
                        weather: CompanionWeather.Report?, stay: CompanionSchedule.Stay) -> Moment {
@@ -46,14 +48,38 @@ enum CompanionBrain {
         }) {
             return Moment(animation: .alert, text: "Don't forget: \(due.title)", urgent: true)
         }
+        // Just walked in from another room.
+        if stay.beats == 0 && date.timeIntervalSince(stay.start) < CompanionBrain.walkIn && date >= stay.start {
+            return Moment(animation: .walk, text: pick(["Hi! I'm here now.", "What's going on in here?", "Coming through!"], 40))
+        }
+        // You're listening to music: it listens along.
+        if let track = state.listening, track.until > date {
+            return Moment(animation: .music, text: roll(41) < 0.6 ? track.line : pick(["Good song!", "♪ ♫ ♪", "I like this one."], 42))
+        }
+        if state.isStarving(at: date) {
+            return Moment(animation: .angry, text: pick(["I'm STARVING! Feed me!", "Hey! Food. Now.", "Did you forget about me?!"], 43))
+        }
         if state.isHungry(at: date) {
-            return Moment(animation: .hungry, text: "I'm hungry… feed me?")
+            return Moment(animation: .hungry, text: pick(["I'm hungry… feed me?", "My tummy is rumbling…", "Is it snack time?"], 44))
+        }
+        // A reminder left undone for hours: it gets cross now and then.
+        if let late = agenda.reminders.first(where: { reminder in
+            guard let when = reminder.date else { return false }
+            let overdue = date.timeIntervalSince(when)
+            return overdue >= 3 * 3600 && overdue < 3 * 86400
+        }), roll(45) < 0.4 {
+            return Moment(animation: .angry, text: "You still haven't done: \(late.title)!")
         }
 
         let topic = topicText(at: date, state: state, agenda: agenda, weather: weather)
         let personality = state.personality
         let mood = state.mood(at: date)
 
+        // Left alone so long it's sulking: it turns its back.
+        if state.isSulking(at: date) && roll(46) < 0.7 {
+            return Moment(animation: .ignoring, text: pick(["Hmph.", "I'm not talking to you.", "Fine. Ignore me.",
+                                                            "…", "Nobody pets me anymore."], 47))
+        }
         // Left alone too long, after a while in the same room: bored. (It wanders off soon.)
         if state.isBored(at: date) && stay.beats >= 1 && roll(32) < 0.65 {
             return Moment(animation: .bored, text: pick(["I'm bored…", "Nothing to do…", "Play with me?",

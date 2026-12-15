@@ -239,6 +239,7 @@ enum LightStore {
             failure = error.localizedDescription
         }
         saveOutcome(failure, reload: false)
+        if failure == nil { companionNotices(on: on, label: item.label) }
     }
 
     /// Sets a bulb's brightness, white or color, `value` going 0...1 along the slider.
@@ -264,6 +265,25 @@ enum LightStore {
             failure = error.localizedDescription
         }
         saveOutcome(failure, reload: true)
+    }
+
+    /// The companion reacts to the lights going on or off.
+    private static func companionNotices(on: Bool, label: String) {
+        let hour = Calendar.current.component(.hour, from: .now)
+        CompanionStore.update { state in
+            guard state.activeReaction(at: .now) == nil else { return }
+            if on {
+                state.reaction = .happy
+                state.reactionText = ["Ooh, light!", "That's better!", "Let there be light ✿"].randomElement()
+            } else if hour >= 21 || hour < 5 {
+                state.reaction = .lazy
+                state.reactionText = "Lights out… bedtime?"
+            } else {
+                state.reaction = .angry
+                state.reactionText = "Hey! Who turned off the lights?"
+            }
+            state.reactionUntil = Date().addingTimeInterval(CompanionStore.reactionLength)
+        }
     }
 
     /// Keeps the state set before asking the bulb, whatever happened, and saves the error.

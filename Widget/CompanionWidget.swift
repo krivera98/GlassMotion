@@ -52,7 +52,8 @@ enum CompanionTimeline {
     static func entries(room: CompanionRoom, size: CGSize, look: WidgetLook, preview: Bool) async -> [CompanionEntry] {
         let size = size.width > 0 ? size : CGSize(width: 364, height: 170)
         let rooms = preview ? [room] : await roomsInUse(including: room)
-        var state = CompanionStore.load()
+        // What you're listening to, from Spotify when it's connected.
+        var state = preview ? CompanionStore.load() : await CompanionMusic.refresh()
         // Now and then, when it's here and awake, it decorates this room.
         if !preview {
             let now = CompanionSchedule.stay(at: .now, rooms: rooms, state: state)
@@ -72,7 +73,10 @@ enum CompanionTimeline {
         var times: Set<Date> = [now]
         for change in CompanionSchedule.changes(from: now, to: now.addingTimeInterval(span), rooms: rooms, state: state) {
             times.insert(change)
+            // It walks in, then settles down.
+            times.insert(change.addingTimeInterval(CompanionBrain.walkIn))
         }
+        if let track = state.listening, track.until > now { times.insert(track.until) }
         var topic = Date(timeIntervalSinceReferenceDate:
             (floor(now.timeIntervalSinceReferenceDate / CompanionBrain.topicLength) + 1) * CompanionBrain.topicLength)
         while topic < now.addingTimeInterval(span) {

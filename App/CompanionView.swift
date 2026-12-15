@@ -1,4 +1,5 @@
 import AppIntents
+import AuthenticationServices
 import EventKit
 import SwiftUI
 import WidgetKit
@@ -18,6 +19,11 @@ struct CompanionView: View {
     @State private var eventAccess = CompanionAgenda.canReadEvents
     @State private var reminderAccess = CompanionAgenda.canReadReminders
     @FocusState private var typing: Bool
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @State private var spotifyID = CompanionStore.load().spotifyClientID ?? ""
+    @State private var spotifyConnected = CompanionMusic.isConnected
+    @State private var spotifyMessage: String?
+    @State private var showSpotifySteps = false
 
     private var stay: CompanionSchedule.Stay {
         CompanionSchedule.stay(at: .now, rooms: state.rooms.isEmpty ? [.livingRoom] : state.rooms, state: state)
@@ -36,9 +42,11 @@ struct CompanionView: View {
                 askSection
                 agendaSection
                 homeSection
+                musicSection
                 setupSection
             }
             .navigationTitle(state.name)
+            .sheet(isPresented: $showSpotifySteps) { SpotifySteps() }
             .task { await refresh() }
             .refreshable { await refresh() }
             .onChange(of: askRequest, initial: true) { _, asked in
@@ -257,7 +265,63 @@ struct CompanionView: View {
         } header: {
             Text("Setup")
         } footer: {
-            Text("Add the GlassMotion widget, choose Show › Companion, and pick a Room. With two or more companion widgets in different rooms, \(state.name) walks between them about every half hour; tap \"Call here\" on an empty room to bring them over. Tap \(state.name) to pet, the bubble for the next thing, the fork to feed.")
+            Text("Add the GlassMotion widget, choose Show › Companion, and pick a Room. With two or more companion widgets in different rooms, \(state.name) wanders between them (more when bored); tap \"Call here\" on an empty room to bring them over. Tap \(state.name) to pet, the bubble for the next thing, the fork to feed.")
+        }
+    }
+
+    // MARK: Music
+
+    private var musicSection: some View {
+        Section {
+            if let track = state.listening, track.until > .now {
+                Label(track.line, systemImage: "headphones")
+            }
+            Button {
+                showSpotifySteps = true
+            } label: {
+                Label("Setting up Spotify", systemImage: "questionmark.circle")
+            }
+            TextField("Spotify Client ID", text: $spotifyID)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.body.monospaced())
+            Button(spotifyConnected ? "Reconnect Spotify" : "Connect Spotify") {
+                Task { await connectSpotify() }
+            }
+            .disabled(spotifyID.trimmingCharacters(in: .whitespaces).isEmpty)
+            if spotifyConnected {
+                Button("Disconnect Spotify", role: .destructive) {
+                    CompanionMusic.disconnect()
+                    spotifyConnected = false
+                    CompanionStore.update { $0.listening = nil }
+                    state = CompanionStore.load()
+                }
+            }
+            if let spotifyMessage {
+                Text(spotifyMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Music")
+        } footer: {
+            Text("When you're listening to music, \(state.name) puts headphones on and listens along. Connect Spotify, or for any music app use a Shortcuts automation: When [your music app] is opened → Companion Listens Along.")
+        }
+    }
+
+    private func connectSpotify() async {
+        let clientID = spotifyID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pair = CompanionMusic.makeVerifier()
+        guard let url = CompanionMusic.authorizeURL(clientID: clientID, challenge: pair.challenge) else { return }
+        do {
+            let callback = try await webAuthenticationSession.authenticate(using: url, callbackURLScheme: "glassmotion",
+                                                                           preferredBrowserSession: .ephemeral)
+            try await CompanionMusic.finishSignIn(callback: callback, verifier: pair.verifier, clientID: clientID)
+            CompanionStore.update { $0.spotifyClientID = clientID }
+            spotifyConnected = true
+            state = await CompanionMusic.refresh()
+            spotifyMessage = state.isListening(at: .now) ? "Connected! \(state.name) hears it." : "Connected! Play something and \(state.name) will listen along."
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            spotifyMessage = error.localizedDescription
         }
     }
 
@@ -277,7 +341,38 @@ struct CompanionView: View {
         reminderAccess = CompanionAgenda.canReadReminders
         agenda = await CompanionAgenda.load()
         weather = await CompanionWeather.current()
+        state = await CompanionMusic.refresh()
         WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+/// Making the Spotify app (free) that lets the companion see what's playing.
+private struct SpotifySteps: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                step(1, "Open the Spotify developer dashboard",
+                     "In Safari go to developer.spotify.com/dashboard and log in with your Spotify account.")
+                step(2, "Create an app",
+                     "Tap Create app. Name: GlassMotion. Description: anything. Redirect URI: glassmotion://spotify (tap Add). Under \"Which API/SDKs\", tick Web API. Agree and Save.")
+                step(3, "Copy the Client ID",
+                     "Open the app's Settings. Copy the Client ID (not the secret; it isn't needed) and paste it here.")
+                step(4, "Connect",
+                     "Tap Connect Spotify and allow it. From then on, the companion checks what's playing whenever the widget updates, and listens along.")
+            }
+            .navigationTitle("Spotify")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func step(_ number: Int, _ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(number). \(title)").font(.headline)
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 }
 

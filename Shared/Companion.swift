@@ -32,18 +32,17 @@ enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
 enum CompanionAnimation: String, Codable, CaseIterable {
     // With their own art.
     case idle, typing, sleep, snooze, storm, rain, cold, heat, hot, windy, sun, happy, bored, lazy,
-         celebrate, coffee
-    // Still borrowing art (hunger and the rest are coming).
-    case walk, wave, eat, hungry, alert, think
+         celebrate, coffee, pets, hungry, ignoring, angry, walk, music
+    // Still borrowing art.
+    case wave, eat, alert, think
 
     /// The art it plays, and which of its frames.
     var art: (name: String, frames: [Int]?) {
         switch self {
         case .sleep: ("snooze", [0, 1])          // just the Zz, until the alarm goes
-        case .walk, .think: ("idle", nil)
+        case .think: ("idle", nil)
         case .wave, .alert: ("happy", nil)
         case .eat: ("coffee", nil)
-        case .hungry: ("lazy", nil)
         default: (rawValue, nil)
         }
     }
@@ -53,6 +52,10 @@ enum CompanionAnimation: String, Codable, CaseIterable {
         switch self {
         case .sleep: 0.9
         case .typing: 0.16
+        case .walk: 0.1
+        case .pets, .angry: 0.25
+        case .ignoring: 0.45
+        case .music: 0.3
         case .bored, .lazy: 0.5
         case .celebrate, .happy, .alert, .wave: 0.22
         case .snooze: 0.4
@@ -95,6 +98,10 @@ struct CompanionState: Codable, Equatable {
     /// What it has put up in each room, by room name.
     var decor: [String: [CompanionDecor]]?
     var lastDecorated: Date?
+    /// What you're listening to, as last seen (Spotify, or a Shortcuts automation).
+    var listening: CompanionMusic.Track?
+    /// The Spotify app (client) ID you made, for it to see what's playing.
+    var spotifyClientID: String?
 
     var personality: CompanionPersonality { CompanionPersonality(seed: born) }
 
@@ -105,6 +112,14 @@ struct CompanionState: Codable, Equatable {
 
     /// Bored: left alone longer than it likes.
     func isBored(at date: Date) -> Bool { alone(at: date) >= personality.patience }
+
+    /// Left alone so long it's sulking: it turns its back on you.
+    func isSulking(at date: Date) -> Bool { alone(at: date) >= personality.patience * 2 }
+
+    /// Hungry long enough to be cross about it.
+    func isStarving(at date: Date) -> Bool { hunger(at: date) >= 16 }
+
+    func isListening(at date: Date) -> Bool { (listening?.until ?? .distantPast) > date }
 
     func decor(in room: CompanionRoom) -> [CompanionDecor] { decor?[room.rawValue] ?? [] }
 
@@ -160,13 +175,20 @@ enum CompanionAction: String {
     func perform(room: CompanionRoom?) {
         let now = Date()
         CompanionStore.update { state in
+            let sulking = state.isSulking(at: now)
             if self != .next { state.lastInteraction = now }
             switch self {
             case .pet:
-                state.mood = min(1, state.mood(at: now) + 0.15)
+                state.mood = min(1, state.mood(at: now) + (sulking ? 0.05 : 0.15))
                 state.moodDate = now
-                state.reaction = .happy
-                state.reactionText = ["♥", "Hehe!", "That tickles!", "♥ ♥"].randomElement()
+                if sulking {
+                    // Left alone too long: it doesn't forgive you straight away.
+                    state.reaction = .ignoring
+                    state.reactionText = ["Oh, NOW you remember me?", "Hmph.", "…I'm still mad."].randomElement()
+                } else {
+                    state.reaction = .pets
+                    state.reactionText = ["♥", "Hehe!", "That tickles!", "♥ ♥"].randomElement()
+                }
                 state.reactionUntil = now.addingTimeInterval(CompanionStore.reactionLength)
             case .feed:
                 let wasHungry = state.isHungry(at: now)
@@ -287,7 +309,9 @@ enum CompanionSchedule {
             return Stay(room: .livingRoom, start: beatStart(index), end: beatEnd, asleep: isNight(date))
         }
         if let room = state.visitRoom, let until = state.visitUntil, until > date, rooms.contains(room) {
-            return Stay(room: room, start: date, end: until, asleep: false)
+            let start = until.addingTimeInterval(-visitLength)
+            return Stay(room: room, start: start, end: until, asleep: false,
+                        beats: max(0, Int(date.timeIntervalSince(start) / beat)))
         }
         if isNight(date) {
             // The night's room, picked once for the night.
