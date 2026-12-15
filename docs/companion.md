@@ -25,6 +25,34 @@ widgets. Each widget is a room. It:
 - adds events, reminders and to-dos you ask for (it types them up), in the app, from the
   widget's + button or with Siri ("Ask GlassMotion companion").
 
+## Gallery
+
+Every animation as it plays (the moves in between also play backwards for the
+opposite move).
+
+### Animations
+
+<table>
+<tr><td align="center"><img src="companion/idle.gif" width="140"><br><sub>idle</sub></td><td align="center"><img src="companion/typing.gif" width="140"><br><sub>typing</sub></td><td align="center"><img src="companion/sleep.gif" width="140"><br><sub>sleep</sub></td><td align="center"><img src="companion/snooze.gif" width="140"><br><sub>snooze (alarm)</sub></td></tr>
+<tr><td align="center"><img src="companion/walk.gif" width="140"><br><sub>walk</sub></td><td align="center"><img src="companion/stroll.gif" width="140"><br><sub>stroll (bored pacing)</sub></td><td align="center"><img src="companion/bored.gif" width="140"><br><sub>bored</sub></td><td align="center"><img src="companion/lazy.gif" width="140"><br><sub>lazy</sub></td></tr>
+<tr><td align="center"><img src="companion/lounge.gif" width="140"><br><sub>lounge (pocket)</sub></td><td align="center"><img src="companion/happy.gif" width="140"><br><sub>happy</sub></td><td align="center"><img src="companion/celebrate.gif" width="140"><br><sub>celebrate</sub></td><td align="center"><img src="companion/pets.gif" width="140"><br><sub>pets</sub></td></tr>
+<tr><td align="center"><img src="companion/hungry.gif" width="140"><br><sub>hungry</sub></td><td align="center"><img src="companion/angry.gif" width="140"><br><sub>angry</sub></td><td align="center"><img src="companion/ignoring.gif" width="140"><br><sub>ignoring</sub></td><td align="center"><img src="companion/music.gif" width="140"><br><sub>music</sub></td></tr>
+<tr><td align="center"><img src="companion/coffee.gif" width="140"><br><sub>coffee</sub></td><td align="center"><img src="companion/sun.gif" width="140"><br><sub>sun</sub></td><td align="center"><img src="companion/heat.gif" width="140"><br><sub>heat</sub></td><td align="center"><img src="companion/hot.gif" width="140"><br><sub>hot</sub></td></tr>
+<tr><td align="center"><img src="companion/cold.gif" width="140"><br><sub>cold</sub></td><td align="center"><img src="companion/rain.gif" width="140"><br><sub>rain</sub></td><td align="center"><img src="companion/storm.gif" width="140"><br><sub>storm</sub></td><td align="center"><img src="companion/windy.gif" width="140"><br><sub>windy</sub></td></tr>
+</table>
+
+### Moves in between
+
+<table>
+<tr><td align="center"><img src="companion/standup.gif" width="140"><br><sub>stand up from the laptop</sub></td><td align="center"><img src="companion/lieasleep.gif" width="140"><br><sub>lie down to sleep</sub></td><td align="center"><img src="companion/wakeup.gif" width="140"><br><sub>wake up</sub></td><td align="center"><img src="companion/liedown.gif" width="140"><br><sub>lie down, bored</sub></td></tr>
+<tr><td align="center"><img src="companion/pocket-situp.gif" width="140"><br><sub>sit up to lounge</sub></td><td align="center"><img src="companion/sitcoffee.gif" width="140"><br><sub>sit down with coffee</sub></td><td align="center"><img src="companion/sitdrink.gif" width="140"><br><sub>sit down with a drink</sub></td><td align="center"><img src="companion/headphoneson.gif" width="140"><br><sub>headphones on</sub></td></tr>
+<tr><td align="center"><img src="companion/headphonesoff.gif" width="140"><br><sub>headphones off</sub></td></tr>
+</table>
+
+### In context
+
+<img src="companion/in-between-in-context.gif" width="440">
+
 ## The art
 
 The frames are cut from the pixel-art sheets, with the background taken out, all on the
