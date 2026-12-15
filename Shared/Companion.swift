@@ -32,7 +32,7 @@ enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
 enum CompanionAnimation: String, Codable, CaseIterable {
     // With their own art.
     case idle, typing, sleep, snooze, storm, rain, cold, heat, hot, windy, sun, happy, bored, lazy,
-         celebrate, coffee, pets, hungry, ignoring, angry, walk, music
+         celebrate, coffee, pets, hungry, ignoring, angry, walk, stroll, music
     // Still borrowing art.
     case wave, eat, alert, think
 
@@ -53,6 +53,7 @@ enum CompanionAnimation: String, Codable, CaseIterable {
         case .sleep: 0.9
         case .typing: 0.16
         case .walk: 0.1
+        case .stroll: 0.13
         case .pets, .angry: 0.25
         case .ignoring: 0.45
         case .music: 0.3

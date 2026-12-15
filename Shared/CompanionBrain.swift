@@ -85,6 +85,9 @@ enum CompanionBrain {
                                                             "…", "Nobody pets me anymore."], 47))
         }
         // Left alone too long, after a while in the same room: bored. (It wanders off soon.)
+        if state.isBored(at: date) && stay.beats >= 1 && roll(32) < 0.25 {
+            return Moment(animation: .stroll, text: pick(["Pacing around…", "Just walking in circles.", "La la la…"], 49))
+        }
         if state.isBored(at: date) && stay.beats >= 1 && roll(32) < 0.65 {
             return Moment(animation: .bored, text: pick(["I'm bored…", "Nothing to do…", "Play with me?",
                                                          "Maybe I'll go see another room.", "Hmm… so quiet."], 33))

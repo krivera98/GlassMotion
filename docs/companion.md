@@ -51,7 +51,8 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 | `hungry` | 6 | 8 hours without food |
 | `angry` | 6 | 16 hours without food, a reminder left undone for hours, the lights turned off on it |
 | `ignoring` | 6 | Left alone twice as long as it likes: it sulks, and the first pet after that gets the cold shoulder |
-| `walk` | 12 (two rows) | Walking into a room (75 seconds, while it slides in) |
+| `walk` | 12 (two rows) | Walking into a room (75 seconds, sliding in from the left) and out of it (75 seconds before it leaves, sliding out to the right) |
+| `stroll` | 12 (two rows) | Pacing around a room when bored |
 | `music` | 6 | You're listening to music (Spotify, or a Shortcuts automation) |
 
 Animations without their own art yet (`wave`, `eat`, `alert`, `think`)
