@@ -31,6 +31,12 @@ enum CompanionFrames {
     /// How many art frames there are for an animation (0 when there's no art yet).
     static func artCount(_ animation: CompanionAnimation) -> Int { names(animation).count }
 
+    /// Frames by file name, `side` points square.
+    @MainActor
+    static func images(_ names: [String], side: CGFloat) -> [UIImage] {
+        names.compactMap { RenderCache.image($0, fitting: CGSize(width: side, height: side)) }
+    }
+
     /// The frames, `side` points square.
     @MainActor
     static func frames(_ animation: CompanionAnimation, side: CGFloat, scale: CGFloat = 2) -> [UIImage] {
@@ -258,19 +264,30 @@ private struct Smile: Shape {
     }
 }
 
-/// The companion moving, in the app (where SwiftUI animation runs).
+/// The companion moving, in the app (where SwiftUI animation runs). When the animation
+/// changes it plays the move in between first (standing up, sitting down…).
 struct CompanionLive: View {
     let animation: CompanionAnimation
+    @State private var clip: [String] = []
+    @State private var clipStart = Date.distantPast
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let names = CompanionFrames.names(animation)
-            if !names.isEmpty, let image = RenderCache.image(names[Int(t / animation.frameTime) % names.count]) {
+            let into = context.date.timeIntervalSince(clipStart)
+            let step = Int(into / CompanionTransition.frameTime)
+            if into >= 0, step < clip.count, let image = RenderCache.image(clip[step]) {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if !names.isEmpty, let image = RenderCache.image(names[Int(t / animation.frameTime) % names.count]) {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
                 CompanionFigure(animation: animation, phase: (t / animation.period).truncatingRemainder(dividingBy: 1))
             }
+        }
+        .onChange(of: animation) { old, new in
+            clip = CompanionTransition.frames(from: old, to: new)
+            clipStart = .now
         }
     }
 }

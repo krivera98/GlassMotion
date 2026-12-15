@@ -32,7 +32,7 @@ enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
 enum CompanionAnimation: String, Codable, CaseIterable {
     // With their own art.
     case idle, typing, sleep, snooze, storm, rain, cold, heat, hot, windy, sun, happy, bored, lazy,
-         celebrate, coffee, pets, hungry, ignoring, angry, walk, stroll, music
+         celebrate, coffee, pets, hungry, ignoring, angry, walk, stroll, music, lounge
     // Still borrowing art.
     case wave, eat, alert, think
 
@@ -43,6 +43,7 @@ enum CompanionAnimation: String, Codable, CaseIterable {
         case .think: ("idle", nil)
         case .wave, .alert: ("happy", nil)
         case .eat: ("coffee", nil)
+        case .lounge: ("pocket", [2, 3, 4, 5, 6, 7, 8])   // the first two are it sitting up
         default: (rawValue, nil)
         }
     }
@@ -58,6 +59,7 @@ enum CompanionAnimation: String, Codable, CaseIterable {
         case .ignoring: 0.45
         case .music: 0.3
         case .bored, .lazy: 0.5
+        case .lounge: 0.45
         case .celebrate, .happy, .alert, .wave: 0.22
         case .snooze: 0.4
         case .storm, .rain, .cold, .windy: 0.28
@@ -67,6 +69,91 @@ enum CompanionAnimation: String, Codable, CaseIterable {
 
     /// Seconds for one loop of the animation.
     var period: Double { frameTime * Double(max(1, CompanionFrames.artCount(self))) }
+
+    /// How it's holding itself, for the moves in between (see `CompanionTransition`).
+    var pose: CompanionPose {
+        switch self {
+        case .typing: .desk
+        case .sleep, .snooze: .asleep
+        case .bored: .lying
+        case .coffee, .eat: .coffee
+        case .heat, .hot: .drink
+        case .music: .headphones
+        case .lounge: .lounge
+        default: .standing
+        }
+    }
+}
+
+enum CompanionPose { case standing, desk, asleep, lying, coffee, drink, headphones, lounge }
+
+/// The moves in between two animations: standing up from the laptop, waking up, lying
+/// down, sitting down with a coffee, putting the headphones on… Each pose is left by
+/// getting up to standing and entered from standing, so any two join up.
+enum CompanionTransition {
+    static let frameTime = 0.17
+
+    private static func art(_ name: String, _ frames: [Int]) -> [String] { frames.map { "companion-\(name)-\($0)" } }
+    private static let all = [0, 1, 2, 3, 4, 5], back = [5, 4, 3, 2, 1, 0]
+
+    /// From a pose to standing.
+    private static func leave(_ pose: CompanionPose) -> [String] {
+        switch pose {
+        case .standing: []
+        case .desk: art("standup", all)
+        case .asleep: art("wakeup", all)
+        case .lying: art("liedown", back)
+        case .coffee: art("sitcoffee", back)
+        case .drink: art("sitdrink", back)
+        case .headphones: art("headphonesoff", all)
+        case .lounge: art("wakeup", [4, 5])
+        }
+    }
+
+    /// From standing to a pose.
+    private static func enter(_ pose: CompanionPose) -> [String] {
+        switch pose {
+        case .standing: []
+        case .desk: art("standup", back)
+        case .asleep: art("lieasleep", all)
+        case .lying: art("liedown", all)
+        case .coffee: art("sitcoffee", all)
+        case .drink: art("sitdrink", all)
+        case .headphones: art("headphoneson", all)
+        case .lounge: art("wakeup", [5, 4])
+        }
+    }
+
+    /// The frames (art names) that take it from one animation to the next; empty when it
+    /// can go straight on.
+    static func frames(from: CompanionAnimation, to: CompanionAnimation) -> [String] {
+        let a = from.pose, b = to.pose
+        guard a != b else { return [] }
+        // Lying on the floor bored, it just sits up.
+        if a == .lying && b == .lounge { return art("pocket", [0, 1]) }
+        let names = leave(a) + enter(b)
+        // Only when the art is there.
+        return names.allSatisfy { Bundle.main.url(forResource: $0, withExtension: "png") != nil } ? names : []
+    }
+
+    static func duration(from: CompanionAnimation, to: CompanionAnimation) -> TimeInterval {
+        Double(frames(from: from, to: to).count) * frameTime
+    }
+
+    /// The first frame boundary at or after `date`, counting from midnight: widget frame
+    /// loops turn with the clock from midnight, so a clip lined up here starts on its first frame.
+    static func aligned(_ date: Date) -> Date {
+        let midnight = Calendar.current.startOfDay(for: date)
+        let steps = (date.timeIntervalSince(midnight) / frameTime - 0.001).rounded(.up)
+        return midnight.addingTimeInterval(steps * frameTime)
+    }
+
+    /// The loop phase that puts frame 0 up at `date` (one from `aligned`), for a clip of
+    /// `count` frames of `frameTime` each.
+    static func phase(at date: Date, count: Int) -> Int {
+        let steps = Int((date.timeIntervalSince(Calendar.current.startOfDay(for: date)) / frameTime).rounded())
+        return (count - steps % count) % count
+    }
 }
 
 // MARK: - State

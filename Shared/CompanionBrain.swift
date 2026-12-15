@@ -92,6 +92,9 @@ enum CompanionBrain {
             return Moment(animation: .bored, text: pick(["I'm bored…", "Nothing to do…", "Play with me?",
                                                          "Maybe I'll go see another room.", "Hmm… so quiet."], 33))
         }
+        if state.isBored(at: date) && stay.beats >= 1 && roll(32) < 0.8 {
+            return Moment(animation: .lounge, text: pick(["Just sitting here…", "Hands in my pocket. Waiting.", "Anyone?"], 50))
+        }
         if mood < 0.35 {
             return Moment(animation: .lazy, text: "Pet me? I'm a bit lonely.")
         }
@@ -118,11 +121,13 @@ enum CompanionBrain {
                 animation = .idle
             }
         case .livingRoom:
-            animation = roll(37) < 0.25 + 0.4 * personality.laziness ? .lazy : .idle
+            animation = roll(37) < 0.25 + 0.4 * personality.laziness ? .lazy : roll(51) < 0.4 ? .lounge : .idle
             if animation == .lazy { lines = ["So comfy…", "Doing nothing. On purpose."] }
+            if animation == .lounge { lines = ["Chilling on the floor.", "Comfy spot."] }
         case .bedroom:
-            animation = roll(37) < 0.5 + 0.3 * personality.laziness ? .lazy : .idle
+            animation = roll(37) < 0.5 + 0.3 * personality.laziness ? .lazy : roll(51) < 0.4 ? .lounge : .idle
             if animation == .lazy { lines = ["Just resting my eyes…", "Lazy day…"] }
+            if animation == .lounge { lines = ["Sitting on the rug.", "Cozy in here."] }
         case .garden:
             if let weather, weather.isDay, weather.sky == .clear || weather.sky == .cloudy {
                 animation = weather.sky == .clear ? .sun : .idle

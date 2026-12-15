@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 struct CompanionEntry: TimelineEntry {
-    let date: Date
+    var date: Date
     let room: CompanionRoom
     let shape: BoardShape
     /// The companion is in this room.
@@ -15,12 +15,16 @@ struct CompanionEntry: TimelineEntry {
     let name: String
     let moment: CompanionBrain.Moment
     /// The animation's frames, when it's here.
-    let frames: [UIImage]
+    var frames: [UIImage]
     let backdrop: UIImage?
     /// Shown on the large sizes: the next events and open reminders.
     let agenda: [CompanionAgenda.Item]
     let canSeeAgenda: Bool
     var look: WidgetLook = .color
+    /// Seconds for one loop of `frames`, and where in the loop to start (the moves in
+    /// between are lined up so they start on their first frame).
+    var period: Double = 1
+    var phase = 0
 }
 
 enum CompanionTimeline {
@@ -107,19 +111,45 @@ enum CompanionTimeline {
                 backdrops[night] = renderer.uiImage
             }
             let list = agenda.events.prefix(3) + CompanionBrain.todayList(agenda, at: now).prefix(4)
-            return sorted.map { date in
+            var result: [CompanionEntry] = []
+            var transitions = 0
+            for (index, date) in sorted.enumerated() {
                 let stay = CompanionSchedule.stay(at: date, rooms: rooms, state: state)
                 let present = stay.room == room
                 let night = CompanionSchedule.isNight(date)
                 let moment = CompanionBrain.moment(at: date, state: state, agenda: agenda, weather: weather, stay: stay)
-                return CompanionEntry(
+                var entry = CompanionEntry(
                     date: date, room: room, shape: shape, present: present, whereabouts: stay.room,
                     asleep: stay.asleep, night: night, name: state.name, moment: moment,
                     frames: present ? CompanionFrames.frames(moment.animation, side: side) : [],
                     backdrop: backdrops[night], agenda: Array(list),
                     canSeeAgenda: CompanionAgenda.canReadEvents || CompanionAgenda.canReadReminders,
-                    look: look)
+                    look: look, period: moment.animation.period)
+                // The move in between (standing up, lying down…), as its own short entry.
+                // A few per timeline, to keep the widget's memory down.
+                if let previous = result.last, previous.present, present, transitions < 3 {
+                    let names = CompanionTransition.frames(from: previous.moment.animation, to: moment.animation)
+                    let start = CompanionTransition.aligned(date)
+                    let length = Double(names.count) * CompanionTransition.frameTime
+                    let next = index + 1 < sorted.count ? sorted[index + 1] : .distantFuture
+                    let images = CompanionFrames.images(names, side: side)
+                    if !names.isEmpty, images.count == names.count, let last = images.last,
+                       start.addingTimeInterval(length + 4) < next {
+                        // It holds the last pose a moment, in case the next entry comes late.
+                        let clip = images + Array(repeating: last, count: 12)
+                        var move = entry
+                        move.date = start
+                        move.frames = clip
+                        move.period = Double(clip.count) * CompanionTransition.frameTime
+                        move.phase = CompanionTransition.phase(at: start, count: clip.count)
+                        result.append(move)
+                        entry.date = start.addingTimeInterval(length)
+                        transitions += 1
+                    }
+                }
+                result.append(entry)
             }
+            return result
         }
     }
 
@@ -216,7 +246,7 @@ struct CompanionWidgetView: View {
         Button(intent: CompanionActionIntent(.pet, room: entry.room)) {
             Group {
                 if entry.frames.count > 1, ClockHandRotation.isAvailable {
-                    AnimatedFramesView(frames: entry.frames, period: entry.moment.animation.period, fill: false, look: entry.look)
+                    AnimatedFramesView(frames: entry.frames, period: entry.period, fill: false, look: entry.look, phase: entry.phase)
                 } else if let first = entry.frames.first {
                     FrameView(image: first, fill: false, look: entry.look)
                 } else {

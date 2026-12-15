@@ -33,7 +33,7 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 
 | Art | Frames | Plays when |
 |---|---|---|
-| `idle` | 6 | Nothing special; also stands in for walking and thinking |
+| `idle` | 6 | Nothing special; also stands in for thinking |
 | `typing` | 6 | In the office; writing down something you asked for |
 | `snooze` | 6 | Frames 0–1 while asleep (11 PM–7 AM); all six when the alarm goes (7 AM, or an event about to start at night) |
 | `storm` | 5 | Thunderstorms |
@@ -53,7 +53,26 @@ same size in every animation. They're in `Shared/Renders/companion-<art>-<frame>
 | `ignoring` | 6 | Left alone twice as long as it likes: it sulks, and the first pet after that gets the cold shoulder |
 | `walk` | 12 (two rows) | Walking into a room (75 seconds, sliding in from the left) and out of it (75 seconds before it leaves, sliding out to the right) |
 | `stroll` | 12 (two rows) | Pacing around a room when bored |
-| `music` | 6 | You're listening to music (Spotify, or a Shortcuts automation) |
+| `music` | 6 | You're listening to music (Apple Music, Spotify, or a Shortcuts automation) |
+| `pocket` | 9 (two rows) | Frames 2–8 (`lounge`): sitting on the floor, hands in the pocket, when bored or in the living room or bedroom. Frames 0–1: sitting up from lying down |
+
+The moves in between (`CompanionTransition` in `Shared/Companion.swift`) play when it
+changes from one pose to another: each pose is left by getting up to standing and entered
+from standing.
+
+| Art | Frames | Plays |
+| --- | --- | --- |
+| `standup` | 6 | Getting up from the laptop; backwards, sitting down to type |
+| `wakeup` | 6 | Waking up; frames 4–5, getting up from sitting on the floor |
+| `lieasleep` | 6 | Lying down to sleep |
+| `liedown` | 6 | Lying down bored; backwards, getting up again |
+| `sitcoffee` | 6 | Sitting down with a coffee; backwards, getting up |
+| `sitdrink` | 6 | Sitting down with a cold drink when it's hot; backwards, getting up |
+| `headphoneson`, `headphonesoff` | 6, 6 | Before and after listening to music |
+
+In the app they play whenever the animation changes. On the widget each is a short
+timeline entry of its own, lined up so the clip starts on its first frame (widget frame
+loops turn with the clock from midnight); a few per timeline, to keep memory down.
 
 Animations without their own art yet (`wave`, `eat`, `alert`, `think`)
 borrow one; see `CompanionAnimation.art` in `Shared/Companion.swift`. To add art for one,
