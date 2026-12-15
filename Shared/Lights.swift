@@ -277,9 +277,16 @@ struct HomeAssistantClient: LightHubClient {
 
     init(address: String, token: String) throws {
         var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.contains("://") { text = "http://" + text }
+        let typedScheme = text.contains("://")
+        if !typedScheme { text = "http://" + text }
         while text.hasSuffix("/") { text.removeLast() }
-        guard let url = URL(string: text), url.host != nil else {
+        guard var parts = URLComponents(string: text), parts.host?.isEmpty == false else {
+            throw Failure(message: "That Home Assistant address doesn't look right.")
+        }
+        // A bare address like 192.168.1.20 means Home Assistant's own port, not the web's 80.
+        // An address typed with http:// or https:// is taken as it is (a proxy, Nabu Casa).
+        if !typedScheme, parts.port == nil { parts.port = 8123 }
+        guard let url = parts.url else {
             throw Failure(message: "That Home Assistant address doesn't look right.")
         }
         base = url
