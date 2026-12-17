@@ -455,7 +455,9 @@ enum SkyPainter {
     }
 
     /// The colors and font chosen for the widget; set by SkyMapImage before drawing.
-    static var theme = (color: ThemeColor.original, font: ThemeFont.original)
+    /// Per drawing (a task local), so two maps drawn at once, like the Home Screen and Lock
+    /// Screen ones, can't swap colors or trip over each other.
+    @TaskLocal static var theme: (color: ThemeColor, font: ThemeFont) = (.original, .original)
 
     /// The dome's metal, at a brightness (1 = as chosen).
     static func metal(_ k: Double, _ opacity: Double = 1) -> Color {
@@ -586,9 +588,10 @@ struct SkyMapImage: View {
     var body: some View {
         GeometryReader { geometry in
             Image(size: geometry.size) { context in
-                SkyPainter.theme = (color, font)
-                SkyPainter.draw(scene, in: &context, size: geometry.size,
-                                showLabels: showLabels, transparent: glass)
+                SkyPainter.$theme.withValue((color, font)) {
+                    SkyPainter.draw(scene, in: &context, size: geometry.size,
+                                    showLabels: showLabels, transparent: glass)
+                }
             }
             .widgetAccentedRenderingMode(glass ? .accented : .fullColor)
         }

@@ -11,11 +11,12 @@ struct SkyEntry: TimelineEntry {
     var font: ThemeFont = .original
 }
 
-/// The sky map's timeline: a fresh scene every 10 minutes for half an hour.
+/// The sky map's timeline: a fresh scene every 15 minutes for an hour.
 enum SkyTimeline {
     /// Entries this far apart: planets barely move, and the satellite paths are drawn
-    /// whole, so their dots stepping every 10 minutes is fine.
-    private static let step: TimeInterval = 600
+    /// whole, so their dots stepping every 15 minutes is fine. (Fewer entries: less for the
+    /// widget to draw ahead, which it shares the memory for with the other widgets.)
+    private static let step: TimeInterval = 900
     /// Ask for a new timeline this often. iOS may stretch it. The entries cover it all, so
     /// the map keeps moving in between without waking the widget.
     static let refresh: TimeInterval = 60 * 60
@@ -36,11 +37,15 @@ enum SkyTimeline {
     }
 
     static func entries(_ settings: SkyWidgetSettings, color: ThemeColor, font: ThemeFont) async -> [SkyEntry] {
+        // The location and the orbits side by side, each with a short timeout: iOS stops a
+        // widget that takes too long, and it's left blank.
         let needsFix = (SkyStore.savedLocationAge() ?? .infinity) > locationMaxAge
-        let fresh = needsFix ? await WidgetLocation().current() : nil
+        async let located = locate(needsFix)
+        async let orbits = SkyStore.refreshSatellitesIfNeeded()
+        let fresh = await located
         if let fresh { SkyStore.save(fresh) }
         let observer = fresh ?? SkyStore.savedObserver()
-        let satellites = await SkyStore.refreshSatellitesIfNeeded()
+        let satellites = await orbits
         let now = Date()
         let count = Int(refresh / step) + 1
         return (0..<count).map { index -> SkyEntry in
@@ -49,6 +54,13 @@ enum SkyTimeline {
                             scene: observer.map { SkyScene.make(date: date, observer: $0, satellites: satellites) },
                             look: settings.glass ? .glass : .color, showLabels: settings.showLabels, color: color, font: font)
         }
+    }
+}
+
+extension SkyTimeline {
+    @MainActor
+    static func locate(_ needed: Bool) async -> Observer? {
+        needed ? await WidgetLocation().current(timeout: 5) : nil
     }
 }
 
