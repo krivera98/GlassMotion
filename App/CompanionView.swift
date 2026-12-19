@@ -14,6 +14,9 @@ struct CompanionView: View {
 
     @State private var state = CompanionStore.load()
     @State private var locationAccess = CompanionVisits.shared.authorization
+    /// Dayboard: open on the TV (true), not open (false), or the helper can't be reached (nil).
+    @State private var tvStatus: Bool?
+    @State private var helperText = CompanionStore.load().dayboardURL ?? ""
     @State private var agenda = CompanionAgenda.cached()
     @State private var weather = CompanionWeather.cached()
     @State private var text = ""
@@ -47,6 +50,7 @@ struct CompanionView: View {
                 agendaSection
                 homeSection
                 souvenirSection
+                tvSection
                 musicSection
                 setupSection
             }
@@ -138,6 +142,40 @@ struct CompanionView: View {
             state.decor = all
         }
         state = CompanionStore.load()
+    }
+
+    // MARK: The TV
+
+    /// Dayboard on the Roku TV, through its wake helper.
+    private var tvSection: some View {
+        Section {
+            TextField("Wake helper, e.g. 192.168.50.10:8787", text: $helperText)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit {
+                    let text = helperText.trimmingCharacters(in: .whitespaces)
+                    CompanionStore.update { $0.dayboardURL = text.isEmpty ? nil : text }
+                    state = CompanionStore.load()
+                    Task { await syncTV() }
+                }
+            if CompanionTV.helper(state) != nil {
+                switch tvStatus {
+                case .some(true):
+                    Label("Dayboard is open on the TV: \(state.name) can visit", systemImage: "tv")
+                        .foregroundStyle(.green)
+                case .some(false):
+                    Label("Connected. \(state.name) visits while Dayboard is open on the TV.", systemImage: "tv")
+                case .none:
+                    Label("Can't reach the helper. Is the phone on your home Wi-Fi (or Tailscale)?", systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.orange)
+                }
+            }
+        } header: {
+            Text("TV (Dayboard)")
+        } footer: {
+            Text("The address of Dayboard's wake helper on your home server (port 8787). While Dayboard is open on the TV, the TV is one of \(state.name)'s rooms: it walks onto the Home page now and then, and Dayboard shows where it is otherwise. The phone tells the TV what \(state.name) is up to whenever a companion widget updates or you open this tab.")
+        }
     }
 
     // MARK: Souvenirs
@@ -416,7 +454,20 @@ struct CompanionView: View {
         agenda = await CompanionAgenda.load()
         weather = await CompanionWeather.current()
         state = await CompanionMusic.refresh()
+        await syncTV()
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Asks the helper whether Dayboard is open, and sends it the plan.
+    private func syncTV() async {
+        guard CompanionTV.helper(state) != nil else { tvStatus = nil; return }
+        let open = await CompanionTV.dayboardOpen(state)
+        tvStatus = open
+        state = await CompanionTV.check()
+        var rooms = state.rooms.filter { $0 != .tv }
+        if state.tvIsOpen(at: .now) { rooms.append(.tv) }
+        await CompanionTV.send(state: state, rooms: rooms.isEmpty ? [.livingRoom] : rooms,
+                               agenda: agenda, weather: weather)
     }
 }
 

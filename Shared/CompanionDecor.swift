@@ -456,6 +456,20 @@ extension CompanionRoom {
             "........bb..........",
             "........bB..........",
             ".......bbBb........."])
+        case .tv: PixelArt(rows: [
+            "kkkkkkkkkkkkkkkkkkkkkkkk",
+            "kmmmmmmmmmmmmmmmmmmmmmmk",
+            "kmyyyymmmmmmmmmmmmmmmmmk",
+            "kmmmmmmmmmmmmmmmmmmmmmmk",
+            "kmmwwwwmmwwwwmmwwwwmmmmk",
+            "kmmwwwwmmwwwwmmwwwwmmmmk",
+            "kmmmmmmmmmmmmmmmmmmmmmmk",
+            "kmmmmmmmmmmmmmmmmmmmmmmk",
+            "kkkkkkkkkkkkkkkkkkkkkkkk",
+            "..........kkkk..........",
+            ".....bbbbbbbbbbbbbb.....",
+            ".....BBBBBBBBBBBBBB.....",
+            ".....B............B....."])
         case .hallway: PixelArt(rows: [
             "BBBBBBBBBBBBBB",
             "BbbbbbbbbbbbbB",

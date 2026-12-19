@@ -310,6 +310,7 @@ struct CompanionRoomView: View {
         case .office: (Color(red: 0.86, green: 0.91, blue: 0.97), Color(red: 0.78, green: 0.85, blue: 0.94))
         case .garden: (Color(red: 0.62, green: 0.82, blue: 0.97), Color(red: 0.8, green: 0.92, blue: 0.99))
         case .hallway: (Color(red: 0.95, green: 0.91, blue: 0.83), Color(red: 0.89, green: 0.84, blue: 0.74))
+        case .tv: (Color(red: 0.24, green: 0.2, blue: 0.3), Color(red: 0.2, green: 0.17, blue: 0.26))
         }
     }
 

@@ -6,6 +6,8 @@ import WidgetKit
 /// Each companion widget is a room. With two or more, the companion walks between them.
 enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
     case livingRoom, bedroom, kitchen, office, garden, hallway
+    /// Dayboard on the Roku TV: a room only while it's open there (see CompanionTV).
+    case tv
 
     var id: String { rawValue }
 
@@ -17,11 +19,12 @@ enum CompanionRoom: String, Codable, CaseIterable, Identifiable {
         case .office: "Office"
         case .garden: "Garden"
         case .hallway: "Hallway"
+        case .tv: "TV"
         }
     }
 
-    /// "in the Kitchen", "in the Garden"
-    var phrase: String { "in the \(title)" }
+    /// "in the Kitchen", "in the Garden", "on the TV"
+    var phrase: String { self == .tv ? "on the TV" : "in the \(title)" }
 }
 
 // MARK: - Animations
@@ -195,6 +198,14 @@ struct CompanionState: Codable, Equatable {
     var souvenirsOn: Bool?
     var souvenirs: [CompanionSouvenir]?
     var cityVisits: [String: Int]?
+    /// The last time the wake helper said Dayboard was open on the TV.
+    var tvSeen: Date?
+
+    /// Dayboard is open on the TV (as last heard): the TV is one of its rooms.
+    func tvIsOpen(at date: Date) -> Bool {
+        guard dayboardURL?.isEmpty == false, let seen = tvSeen else { return false }
+        return date.timeIntervalSince(seen) < 20 * 60
+    }
 
     var personality: CompanionPersonality { CompanionPersonality(seed: born) }
 
@@ -411,7 +422,9 @@ enum CompanionSchedule {
         if isNight(date) {
             // The night's room, picked once for the night.
             let night = Int(floor((date.timeIntervalSinceReferenceDate + 3600) / 86400))
-            let room = rooms.contains(.bedroom) ? .bedroom : rooms[Int(roll(night, 2) * Double(rooms.count))]
+            // It doesn't sleep on the TV.
+            let beds = rooms.count > 1 ? rooms.filter { $0 != .tv } : rooms
+            let room = beds.contains(.bedroom) ? .bedroom : beds[Int(roll(night, 2) * Double(beds.count))]
             return Stay(room: room, start: beatStart(index), end: beatEnd, asleep: true)
         }
         let first = stayStart(index, state: state)

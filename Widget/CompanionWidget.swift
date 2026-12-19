@@ -43,8 +43,10 @@ enum CompanionTimeline {
                 }
             }
         }
-        let unique = Array(Set(rooms)).sorted { $0.rawValue < $1.rawValue }
         let saved = CompanionStore.load()
+        // Dayboard open on the TV: the TV is a room too.
+        if saved.tvIsOpen(at: .now) { rooms.append(.tv) }
+        let unique = Array(Set(rooms)).sorted { $0.rawValue < $1.rawValue }
         if Set(saved.rooms) != Set(unique) {
             var state = saved
             state.rooms = unique
@@ -55,6 +57,8 @@ enum CompanionTimeline {
 
     static func entries(room: CompanionRoom, size: CGSize, look: WidgetLook, preview: Bool) async -> [CompanionEntry] {
         let size = size.width > 0 ? size : CGSize(width: 364, height: 170)
+        // Is Dayboard open on the TV? (Then the TV is one of its rooms.)
+        if !preview { await CompanionTV.check() }
         let rooms = preview ? [room] : await roomsInUse(including: room)
         // What you're listening to, from Spotify when it's connected.
         var state = preview ? CompanionStore.load() : await CompanionMusic.refresh()
@@ -72,33 +76,12 @@ enum CompanionTimeline {
         }
         let agenda = preview ? CompanionAgenda.cached() : await CompanionAgenda.load()
         let weather = preview ? CompanionWeather.cached() : await CompanionWeather.current()
+        if !preview { await CompanionTV.send(state: state, rooms: rooms, agenda: agenda, weather: weather) }
         let now = Date()
 
         // Each time something changes: it moves, the topic changes, a reaction ends.
-        var times: Set<Date> = [now]
-        for change in CompanionSchedule.changes(from: now, to: now.addingTimeInterval(span), rooms: rooms, state: state) {
-            times.insert(change)
-            // It walks out of one room and into the next, then settles down.
-            times.insert(change.addingTimeInterval(-CompanionBrain.walkIn))
-            times.insert(change.addingTimeInterval(CompanionBrain.walkIn))
-        }
-        if let track = state.listening, track.until > now { times.insert(track.until) }
-        var topic = Date(timeIntervalSinceReferenceDate:
-            (floor(now.timeIntervalSinceReferenceDate / CompanionBrain.topicLength) + 1) * CompanionBrain.topicLength)
-        while topic < now.addingTimeInterval(span) {
-            times.insert(topic)
-            topic.addTimeInterval(CompanionBrain.topicLength)
-        }
-        if let until = state.reactionUntil, until > now { times.insert(until) }
-        // Events about to start: count down every 5 minutes in the last half hour.
-        for event in agenda.events {
-            guard let start = event.date, !event.allDay, start > now, start < now.addingTimeInterval(span) else { continue }
-            for minutes in stride(from: 60, through: 0, by: -5) {
-                let t = start.addingTimeInterval(-Double(minutes) * 60)
-                if t > now { times.insert(t) }
-            }
-        }
-        let sorted = times.sorted().prefix(24)
+        let times = CompanionBrain.times(from: now, span: span, rooms: rooms, state: state, agenda: agenda)
+        let sorted = times.prefix(24)
 
         return await MainActor.run {
             let shape = BoardShape.matching(size)

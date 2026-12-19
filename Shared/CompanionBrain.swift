@@ -17,6 +17,35 @@ enum CompanionBrain {
     /// How long it walks in for when it arrives in a room.
     static let walkIn: TimeInterval = 75
 
+    /// The times in `now...now + span` when what it does or says can change: it moves
+    /// (with the walk out before and in after), a topic changes, a reaction or song ends,
+    /// and every 5 minutes in the last hour before an event.
+    static func times(from now: Date, span: TimeInterval, rooms: [CompanionRoom], state: CompanionState,
+                      agenda: CompanionAgenda.Snapshot) -> [Date] {
+        var times: Set<Date> = [now]
+        for change in CompanionSchedule.changes(from: now, to: now.addingTimeInterval(span), rooms: rooms, state: state) {
+            times.insert(change)
+            times.insert(change.addingTimeInterval(-walkIn))
+            times.insert(change.addingTimeInterval(walkIn))
+        }
+        if let track = state.listening, track.until > now { times.insert(track.until) }
+        var topic = Date(timeIntervalSinceReferenceDate:
+            (floor(now.timeIntervalSinceReferenceDate / topicLength) + 1) * topicLength)
+        while topic < now.addingTimeInterval(span) {
+            times.insert(topic)
+            topic.addTimeInterval(topicLength)
+        }
+        if let until = state.reactionUntil, until > now { times.insert(until) }
+        for event in agenda.events {
+            guard let start = event.date, !event.allDay, start > now, start < now.addingTimeInterval(span) else { continue }
+            for minutes in stride(from: 60, through: 0, by: -5) {
+                let t = start.addingTimeInterval(-Double(minutes) * 60)
+                if t > now { times.insert(t) }
+            }
+        }
+        return times.filter { $0 >= now && $0 < now.addingTimeInterval(span) }.sorted()
+    }
+
     static func moment(at date: Date, state: CompanionState, agenda: CompanionAgenda.Snapshot,
                        weather: CompanionWeather.Report?, stay: CompanionSchedule.Stay) -> Moment {
         let beat = CompanionSchedule.beatIndex(date)
@@ -137,6 +166,9 @@ enum CompanionBrain {
             }
         case .hallway:
             animation = roll(37) < 0.3 ? .lazy : .idle
+        case .tv:
+            animation = roll(37) < 0.35 ? .lounge : roll(51) < 0.3 ? .happy : .idle
+            lines = animation == .lounge ? ["Comfy spot by the TV."] : ["Hi from the TV!", "Big screen, big me!"]
         }
         let text = !lines.isEmpty && roll(38) < 0.4 ? pick(lines, 39) : topic
         return Moment(animation: animation, text: text)

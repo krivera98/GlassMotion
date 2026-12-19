@@ -187,6 +187,7 @@ extension CompanionRoom: AppEnum {
         .office: "Office",
         .garden: "Garden",
         .hallway: "Hallway",
+        .tv: "TV (Dayboard)",
     ]
 }
 

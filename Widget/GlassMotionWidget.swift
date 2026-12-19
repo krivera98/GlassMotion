@@ -150,6 +150,10 @@ struct GlassProvider: AppIntentTimelineProvider {
                                                         : .now.addingTimeInterval(1800)
                 next = min(next, max(check, .now.addingTimeInterval(120)))
             }
+            // With Dayboard, look every half hour for the TV being turned on or off.
+            if CompanionTV.helper(CompanionStore.load()) != nil {
+                next = min(next, .now.addingTimeInterval(1800))
+            }
             return Timeline(entries: list.map { GlassEntry(date: $0.date, content: .companion($0)) },
                             policy: .after(next))
         }
