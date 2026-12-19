@@ -51,6 +51,18 @@ Home is the city that comes up most. Souvenirs go in an empty spot, else in plac
 of its own things, else of the oldest souvenir; when it decorates on its own it doesn't
 take souvenirs down. Only the kind of place and the city's name are kept, on the phone.
 
+## On the TV (Dayboard)
+
+With the Dayboard app open on a Roku TV, the TV becomes one of the companion's
+rooms. In **Companion › TV**, type the Dayboard wake helper's address (for
+example `192.168.1.20:8787`). The app and the widget then ask the helper
+whether Dayboard is open (it is when the TV synced in the last 20 minutes)
+and send it the plan for the next three hours: each change with its room,
+the frames to play, the move in between and the speech bubble. On the TV the
+companion takes POMO's place on the Home page while it's "on the TV", and a
+small card says where it is the rest of the time. The phone has to reach the
+helper (home Wi-Fi, or a VPN such as Tailscale); nothing leaves your network.
+
 ## Gallery
 
 Every animation as it plays (the moves in between also play backwards for the
