@@ -1,5 +1,6 @@
 import AppIntents
 import AuthenticationServices
+import CoreLocation
 import EventKit
 import MediaPlayer
 import SwiftUI
@@ -12,6 +13,7 @@ struct CompanionView: View {
     @Binding var askRequest: Bool
 
     @State private var state = CompanionStore.load()
+    @State private var locationAccess = CompanionVisits.shared.authorization
     @State private var agenda = CompanionAgenda.cached()
     @State private var weather = CompanionWeather.cached()
     @State private var text = ""
@@ -44,6 +46,7 @@ struct CompanionView: View {
                 askSection
                 agendaSection
                 homeSection
+                souvenirSection
                 musicSection
                 setupSection
             }
@@ -135,6 +138,59 @@ struct CompanionView: View {
             state.decor = all
         }
         state = CompanionStore.load()
+    }
+
+    // MARK: Souvenirs
+
+    /// Things it brings back from places you go.
+    private var souvenirSection: some View {
+        Section {
+            Toggle("Bring back souvenirs", isOn: Binding(
+                get: { state.souvenirsOn == true },
+                set: { on in on ? CompanionVisits.shared.enable() : CompanionVisits.shared.disable() }))
+            if state.souvenirsOn == true && locationAccess != .authorizedAlways {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Needs location set to Always")
+                        .font(.subheadline.weight(.semibold))
+                    Text("iOS only tells the app about places you've been when it has Always access. Settings > GlassMotion > Location > Always.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .font(.footnote.weight(.semibold))
+                }
+            }
+            ForEach((state.souvenirs ?? []).reversed()) { souvenir in
+                HStack(spacing: 12) {
+                    PixelArtView(art: souvenir.item.art, pixel: 2)
+                        .frame(width: 34, height: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(souvenir.title).font(.subheadline.weight(.semibold))
+                        Text("From \(souvenir.from) · \(souvenir.date.formatted(.dateTime.month().day()))"
+                             + (souvenir.placed ? "" : " · on its way"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        CompanionStore.update { CompanionSouvenirs.remove(souvenir.id, from: &$0) }
+                        state = CompanionStore.load()
+                    } label: { Label("Remove", systemImage: "trash") }
+                }
+            }
+        } header: {
+            Text("Souvenirs")
+        } footer: {
+            Text("When you've spent a while somewhere, like a café, a park, the beach or a museum, \(state.name) brings back something from it and puts it up in a room. A new city gets a postcard. On other days it still decorates on its own. Where you went never leaves your phone: only the kind of place, and the city for postcards, are kept. Swipe a souvenir to remove it.")
+        }
+        .onAppear {
+            CompanionVisits.shared.onChange = {
+                state = CompanionStore.load()
+                locationAccess = CompanionVisits.shared.authorization
+            }
+        }
     }
 
     // MARK: Asking

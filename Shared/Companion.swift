@@ -190,6 +190,11 @@ struct CompanionState: Codable, Equatable {
     var listening: CompanionMusic.Track?
     /// The Spotify app (client) ID you made, for it to see what's playing.
     var spotifyClientID: String?
+    /// Souvenirs from places you go: on or off, what it has brought back, and how often
+    /// each city has come up (the most frequent is home; a new one gets a postcard).
+    var souvenirsOn: Bool?
+    var souvenirs: [CompanionSouvenir]?
+    var cityVisits: [String: Int]?
 
     var personality: CompanionPersonality { CompanionPersonality(seed: born) }
 

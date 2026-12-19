@@ -62,12 +62,22 @@ struct PixelArtView: View {
 /// Things the companion puts up in its rooms.
 enum CompanionDecorItem: String, Codable, CaseIterable {
     case poster, picture, clock, shelf, lights, plant, lamp, books, tomatoes, beanbag, rug
+    // Souvenirs: only from places you go (see CompanionSouvenirs).
+    case mug, flower, shell, painting, plate, dumbbell, gigPoster, bag, postcard, plane
 
     enum Place { case wall, ceiling, floor, rug }
 
+    /// Brought back from somewhere you went, never put up on its own.
+    var isSouvenir: Bool {
+        switch self {
+        case .mug, .flower, .shell, .painting, .plate, .dumbbell, .gigPoster, .bag, .postcard, .plane: true
+        default: false
+        }
+    }
+
     var place: Place {
         switch self {
-        case .poster, .picture, .clock, .shelf: .wall
+        case .poster, .picture, .clock, .shelf, .mug, .shell, .painting, .plate, .gigPoster, .postcard, .plane: .wall
         case .lights: .ceiling
         case .rug: .rug
         default: .floor
@@ -88,6 +98,16 @@ enum CompanionDecorItem: String, Codable, CaseIterable {
         case .tomatoes: "a tomato plant"
         case .beanbag: "a beanbag"
         case .rug: "a rug"
+        case .mug: "a little mug"
+        case .flower: "a flower"
+        case .shell: "a seashell"
+        case .painting: "a painting"
+        case .plate: "a plate"
+        case .dumbbell: "a tiny dumbbell"
+        case .gigPoster: "a gig poster"
+        case .bag: "a shopping bag"
+        case .postcard: "a postcard"
+        case .plane: "a toy plane"
         }
     }
 
@@ -104,6 +124,16 @@ enum CompanionDecorItem: String, Codable, CaseIterable {
         case .tomatoes: "Tomato Plant"
         case .beanbag: "Beanbag"
         case .rug: "Rug"
+        case .mug: "Mug"
+        case .flower: "Flower"
+        case .shell: "Seashell"
+        case .painting: "Painting"
+        case .plate: "Plate"
+        case .dumbbell: "Dumbbell"
+        case .gigPoster: "Gig Poster"
+        case .bag: "Shopping Bag"
+        case .postcard: "Postcard"
+        case .plane: "Toy Plane"
         }
     }
 
@@ -225,6 +255,111 @@ enum CompanionDecorItem: String, Codable, CaseIterable {
             "oyoyoyoyoyoyoyoyoyoyoyoyoyoo",
             "ooyoyoyoyoyoyoyoyoyoyoyoyooo",
             ".oooooooooooooooooooooooooo."])
+        case .mug: PixelArt(rows: [
+            "...w.w....",
+            "....w.w...",
+            "..kkkkk...",
+            ".kwwwwwkk.",
+            ".kwrwwwk.k",
+            ".kwwwwwk.k",
+            ".kwwwwwkk.",
+            "..kkkkk...",
+            "bbbbbbbbbb",
+            ".B......B."])
+        case .flower: PixelArt(rows: [
+            "...rrr....",
+            "..rryrr...",
+            "...rrr....",
+            "....g..g..",
+            "..g.g.gG..",
+            "..gGgg....",
+            "....g.....",
+            "..tttttt..",
+            "..TTTTTT..",
+            "..tttttt..",
+            "...tttt..."])
+        case .shell: PixelArt(rows: [
+            "....oooo....",
+            "..ooYoYoo...",
+            ".oYoYoYoYo..",
+            ".oYoYoYoYo..",
+            "..ooYoYoo...",
+            "....ooo.....",
+            "bbbbbbbbbbbb",
+            ".B........B."])
+        case .painting: PixelArt(rows: [
+            "yyyyyyyyyyyyyy",
+            "yYYYYYYYYYYYYy",
+            "yYccccccyyccYy",
+            "yYcccccyyyycYy",
+            "yYccgggcccccYy",
+            "yYcgggggggcuYy",
+            "yYgggGgggguuYy",
+            "yYgGgggggGuuYy",
+            "yYYYYYYYYYYYYy",
+            "yyyyyyyyyyyyyy"])
+        case .plate: PixelArt(rows: [
+            "...kkkkkk...",
+            "..kwwwwwwk..",
+            ".kwwWWWWwwk.",
+            ".kwWrrrRWwk.",
+            ".kwWrrrrWwk.",
+            ".kwwWWWWwwk.",
+            "..kwwwwwwk..",
+            "...kkkkkk...",
+            "bbbbbbbbbbbb",
+            ".B........B."])
+        case .dumbbell: PixelArt(rows: [
+            "kk........kk",
+            "kEk......kEk",
+            "kEkkkkkkkkEk",
+            "kEEeeeeeeEEk",
+            "kEkkkkkkkkEk",
+            "kEk......kEk",
+            "kk........kk"])
+        case .gigPoster: PixelArt(rows: [
+            "kkkkkkkkkk",
+            "kppppppppk",
+            "kpyyyyyypk",
+            "kppkkkkppk",
+            "kpkuuuukpk",
+            "kpkuYYukpk",
+            "kpkuuuukpk",
+            "kppkkkkppk",
+            "kpwpwpwppk",
+            "kppppppppk",
+            "kkkkkkkkkk"])
+        case .bag: PixelArt(rows: [
+            "...k..k...",
+            "..k....k..",
+            "..k....k..",
+            "rrrrrrrrrr",
+            "rRrrrrrrrr",
+            "rrrrwwwrrr",
+            "rrrwrrrwrr",
+            "rrrrwwwrrr",
+            "rrrrrrrrrr",
+            "TTTTTTTTTT"])
+        case .postcard: PixelArt(rows: [
+            "WWWWWWWWWWWWWW",
+            "WccccccwkkkkkW",
+            "WcccyccwwwwwwW",
+            "WccccccwkkkkkW",
+            "WmmcccmwwwwwwW",
+            "WmmmcmmwkkkkkW",
+            "WggggggwwwrrwW",
+            "WWWWWWWWWWWWWW"])
+        case .plane: PixelArt(rows: [
+            ".....k.......",
+            "....kwk......",
+            "kk..kwk......",
+            "kwkkkwkkkkkk.",
+            "kwwwwwwwwwwuk",
+            ".kkkkwkkkkkk.",
+            "....kwk......",
+            ".....k.......",
+            "bbbbbbbbbbbbb",
+            ".B.........B."])
         }
     }
 }
@@ -233,6 +368,8 @@ enum CompanionDecorItem: String, Codable, CaseIterable {
 struct CompanionDecor: Codable, Equatable, Identifiable {
     var item: CompanionDecorItem
     var slot: Int
+    /// The souvenir it is, when it came from somewhere you went.
+    var souvenir: UUID?
     var id: Int { slot }
 }
 
@@ -357,16 +494,20 @@ enum CompanionDecorator {
         }
         let taken = Set(placed.map(\.slot))
         let free = CompanionDecorSlot.all.indices.filter { !taken.contains($0) }
+        // Its own things go in empty spots; it doesn't take down your souvenirs for them.
+        let ownSpots = Set(placed.filter { $0.souvenir == nil }.map(\.slot))
+        if free.isEmpty && ownSpots.isEmpty { return nil }
         // An empty spot if there is one, otherwise swap something.
         let slot: Int
         if !free.isEmpty {
             slot = free[Int(CompanionSchedule.roll(beat, 22) * Double(free.count))]
         } else {
-            slot = Int(CompanionSchedule.roll(beat, 23) * Double(CompanionDecorSlot.all.count))
+            let spots = ownSpots.sorted()
+            slot = spots[Int(CompanionSchedule.roll(beat, 23) * Double(spots.count))]
         }
         let place = CompanionDecorSlot.all[slot].place
         let have = Set(placed.map(\.item))
-        let choices = CompanionDecorItem.allCases.filter { $0.place == place && !have.contains($0) }
+        let choices = CompanionDecorItem.allCases.filter { $0.place == place && !$0.isSouvenir && !have.contains($0) }
         guard !choices.isEmpty else { return nil }
         let item = choices[Int(CompanionSchedule.roll(beat, 24) * Double(choices.count))]
         placed.removeAll { $0.slot == slot }
@@ -377,5 +518,132 @@ enum CompanionDecorator {
         state.lastDecorated = date
         return first ? "Making myself at home here!" : ["I put up \(item.phrase)!", "How about \(item.phrase) here?",
                                                        "Redecorating… \(item.phrase)!"][Int(CompanionSchedule.roll(beat, 25) * 3)]
+    }
+}
+
+// MARK: - Souvenirs
+
+/// Something it brought back from a place you went (see App/CompanionVisits.swift).
+struct CompanionSouvenir: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var item: CompanionDecorItem
+    /// Where from: "the café", "Chicago".
+    var from: String
+    var date: Date
+    /// Put up in a room yet.
+    var placed = false
+
+    var title: String { item == .postcard ? "Postcard from \(from)" : item.title }
+
+    /// What it says when it puts it up.
+    var line: String {
+        item == .postcard ? "A postcard from \(from)! Wish I'd been there."
+                          : "I brought back \(item.phrase) from \(from) you went to!"
+    }
+}
+
+/// Kinds of places that give a souvenir.
+enum CompanionPlaceKind: String, Codable {
+    case cafe, park, nature, beach, library, museum, restaurant, gym, show, shops, airport
+
+    var item: CompanionDecorItem {
+        switch self {
+        case .cafe: .mug
+        case .park: .flower
+        case .nature: .plant
+        case .beach: .shell
+        case .library: .books
+        case .museum: .painting
+        case .restaurant: .plate
+        case .gym: .dumbbell
+        case .show: .gigPoster
+        case .shops: .bag
+        case .airport: .plane
+        }
+    }
+
+    /// "the café", for "from the café you went to".
+    var phrase: String {
+        switch self {
+        case .cafe: "the café"
+        case .park: "the park"
+        case .nature: "the trail"
+        case .beach: "the beach"
+        case .library: "the library"
+        case .museum: "the museum"
+        case .restaurant: "the restaurant"
+        case .gym: "the gym"
+        case .show: "the show"
+        case .shops: "the shops"
+        case .airport: "the airport"
+        }
+    }
+}
+
+enum CompanionSouvenirs {
+    /// At most this many a day, and never the same thing twice in a day.
+    static let perDay = 3
+    static let keep = 60
+
+    /// A visit that's over: a postcard for a new city away from home, otherwise something
+    /// from the kind of place it was. Returns whether there's a new souvenir.
+    @discardableResult
+    static func record(_ state: inout CompanionState, city: String?, place: CompanionPlaceKind?, at date: Date) -> Bool {
+        var cities = state.cityVisits ?? [:]
+        let home = cities.max { $0.value < $1.value }
+        var new: CompanionSouvenir?
+        if let city {
+            let firstTime = (cities[city] ?? 0) == 0
+            if firstTime, let home, home.value >= 3, home.key != city {
+                new = CompanionSouvenir(item: .postcard, from: city, date: date)
+            }
+            cities[city, default: 0] += 1
+            state.cityVisits = cities
+        }
+        if new == nil, let place {
+            new = CompanionSouvenir(item: place.item, from: place.phrase, date: date)
+        }
+        guard let new else { return false }
+        var list = state.souvenirs ?? []
+        let today = list.filter { date.timeIntervalSince($0.date) < 86400 }
+        guard today.count < perDay,
+              !today.contains(where: { $0.item == new.item && $0.from == new.from }) else { return false }
+        list.append(new)
+        state.souvenirs = Array(list.suffix(keep))
+        return true
+    }
+
+    /// Puts up the next souvenir in `room`: in an empty spot, or in place of one of its own
+    /// things, or of the oldest souvenir. Returns what it says.
+    static func placeNext(_ state: inout CompanionState, room: CompanionRoom) -> String? {
+        guard var list = state.souvenirs, let index = list.firstIndex(where: { !$0.placed }) else { return nil }
+        let souvenir = list[index]
+        var placed = state.decor(in: room)
+        let spots = CompanionDecorSlot.all.indices.filter { CompanionDecorSlot.all[$0].place == souvenir.item.place }
+        let taken = Set(placed.map(\.slot))
+        func age(_ slot: Int) -> Date {
+            let id = placed.first { $0.slot == slot }?.souvenir
+            return list.first { $0.id == id }?.date ?? .distantPast
+        }
+        guard let slot = spots.first(where: { !taken.contains($0) })
+                ?? spots.first(where: { spot in placed.first { $0.slot == spot }?.souvenir == nil })
+                ?? spots.min(by: { age($0) < age($1) }) else { return nil }
+        placed.removeAll { $0.slot == slot }
+        placed.append(CompanionDecor(item: souvenir.item, slot: slot, souvenir: souvenir.id))
+        var all = state.decor ?? [:]
+        all[room.rawValue] = placed
+        state.decor = all
+        list[index].placed = true
+        state.souvenirs = list
+        return souvenir.line
+    }
+
+    /// Takes a souvenir away, and down from the wall.
+    static func remove(_ id: UUID, from state: inout CompanionState) {
+        state.souvenirs?.removeAll { $0.id == id }
+        if var all = state.decor {
+            for key in all.keys { all[key]?.removeAll { $0.souvenir == id } }
+            state.decor = all
+        }
     }
 }

@@ -25,6 +25,32 @@ widgets. Each widget is a room. It:
 - adds events, reminders and to-dos you ask for (it types them up), in the app, from the
   widget's + button or with Siri ("Ask GlassMotion companion").
 
+## Souvenirs
+
+With souvenirs on (Companion tab, location set to Always), places you spend 10 minutes or
+more at turn into decorations: iOS visit monitoring (App/CompanionVisits.swift) reports the
+visit, Apple Maps says what kind of place it was, and the next time it's in a companion
+widget it puts the souvenir up and says where it's from. At most three a day.
+
+| Place | Souvenir |
+| --- | --- |
+| Café, bakery | Mug |
+| Park | Flower |
+| National park, campground | Plant |
+| Beach, marina | Seashell |
+| Library, school, university | Books |
+| Museum | Painting |
+| Restaurant, food market, brewery, winery | Plate |
+| Gym | Dumbbell |
+| Theater, cinema, nightlife, stadium | Gig poster |
+| Shops | Shopping bag |
+| Airport | Toy plane |
+| A city you haven't been to, away from home | Postcard from it |
+
+Home is the city that comes up most. Souvenirs go in an empty spot, else in place of one
+of its own things, else of the oldest souvenir; when it decorates on its own it doesn't
+take souvenirs down. Only the kind of place and the city's name are kept, on the phone.
+
 ## Gallery
 
 Every animation as it plays (the moves in between also play backwards for the

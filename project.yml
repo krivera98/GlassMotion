@@ -43,6 +43,7 @@ targets:
           - Syncopate-Regular.ttf
           - HomemadeApple-Regular.ttf
         NSLocationWhenInUseUsageDescription: GlassMotion uses your location to draw the sky above you. It stays on your phone.
+        NSLocationAlwaysAndWhenInUseUsageDescription: With Always, your companion brings back souvenirs from places you spend time at, like a mug from a café or a postcard from a new city. Where you went stays on your phone.
         NSCalendarsFullAccessUsageDescription: GlassMotion looks in your calendar for your next flight to fill in your boarding pass, and your companion reminds you of what's coming up and adds events you ask for. Nothing leaves your phone.
         NSRemindersFullAccessUsageDescription: Your companion shows your reminders and to-dos, ticks them off when you tap them, and adds the ones you ask for. Nothing leaves your phone.
         NSAppleMusicUsageDescription: Your companion sees what's playing in Apple Music, so it can put its headphones on and listen along. Nothing leaves your phone.

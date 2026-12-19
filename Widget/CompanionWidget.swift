@@ -62,7 +62,8 @@ enum CompanionTimeline {
         if !preview {
             let now = CompanionSchedule.stay(at: .now, rooms: rooms, state: state)
             if now.room == room, !now.asleep, state.activeReaction(at: .now) == nil,
-               let said = CompanionDecorator.maybeDecorate(&state, room: room, at: .now) {
+               let said = CompanionSouvenirs.placeNext(&state, room: room)
+                   ?? CompanionDecorator.maybeDecorate(&state, room: room, at: .now) {
                 state.reaction = .celebrate
                 state.reactionText = said
                 state.reactionUntil = Date().addingTimeInterval(CompanionSchedule.beat)

@@ -9,6 +9,12 @@ struct GlassMotionApp: App {
     /// The companion widget's + button: open the Companion tab ready to type.
     @State private var companionAsk = false
 
+    init() {
+        // Souvenirs: iOS relaunches the app in the background for a visit, so listening
+        // starts again here each time.
+        CompanionVisits.shared.startIfEnabled()
+    }
+
     var body: some Scene {
         WindowGroup {
             TabView(selection: $tab) {
